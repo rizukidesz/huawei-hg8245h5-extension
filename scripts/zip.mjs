@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from './crc.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'dist');
@@ -12,22 +13,10 @@ const EXT_DIRS = ['background', 'content', 'icons', 'options', 'popup', 'shared'
 const EXT_FILES = ['manifest.json', 'LICENSE'];
 const SERVER_FILES = ['server/server.js', 'server/run.cmd'];
 
-const crcTable = new Int32Array(256);
-for (let n = 0; n < 256; n++) {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-  crcTable[n] = c;
-}
-
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
 function collect(dir) {
   const out = [];
   for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
+    if (e.name.startsWith('.') || e.name === 'Thumbs.db' || e.name === 'Desktop.ini' || e.name === '.DS_Store') continue;
     const rel = join(dir, e.name);
     const full = join(root, rel);
     if (e.isDirectory()) out.push(...collect(rel));

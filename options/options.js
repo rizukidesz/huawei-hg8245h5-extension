@@ -1,4 +1,4 @@
-import { PRESETS, isPrivateHost, validPrivateOrigin } from '../shared/origin-check.js';
+import { PRESETS, isPrivateHost, validOrigin, validPrivateOrigin } from '../shared/origin-check.js';
 
 const STORE_KEY = 'customOrigins';
 const SCRIPT_ID = 'router-custom';
@@ -118,14 +118,13 @@ function render(origins) {
 }
 
 function normalizeOrigin(raw) {
-  const url = new URL(raw.trim());
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('Only http and https addresses work.');
-  }
-  if (!isPrivateHost(url.hostname)) {
-    throw new Error('Router addresses must be private LAN IPs.');
-  }
-  return url.origin;
+  const trimmed = raw.trim();
+  let url = null;
+  try { url = new URL(trimmed); } catch (e) { throw new TypeError('That is not a valid address.'); }
+  const origin = validOrigin(trimmed);
+  if (!origin) throw new Error('Only http and https addresses work.');
+  if (!isPrivateHost(url.hostname)) throw new Error('Router addresses must be private LAN IPs.');
+  return origin;
 }
 
 document.getElementById('add-form').addEventListener('submit', async (e) => {

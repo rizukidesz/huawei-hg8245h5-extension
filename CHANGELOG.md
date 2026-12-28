@@ -6,6 +6,45 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.1.5] - 2026-12-28
+
+Secrets, protocol, and drift fixes.
+
+### Secrets
+
+- Lab copy always sends the redacted dump, never raw samples.
+- Lab dump redacts generic password, token, LOID, and PIN values.
+- Audit findings, account, WiFi, encrypted-field, and crack results mask
+  passwords with per-row reveal.
+- Snapshots skip WiFi passwords; logout clears drafts and secrets.
+- DDNS and account password fields clear after use.
+- WiFi QR gains a close button and 60 s auto-collapse.
+- WAP panel warns output may include identifiers.
+- KP blobs show a label instead of ciphertext; hex hashes normalize case.
+- Reveal timers reset on each toggle; DDNS warning names proxy logs.
+
+### Protocol
+
+- Upload token prefers reset.asp with config fallback.
+- Reboot returns uncertain on empty OK and retries only on 404.
+- 403 and 401 without login markers read as plain HTTP errors.
+- Write errors share one rejected map with a no-change note.
+- DMZ derives from the forwarding WAN; UPnP skips absent slave.
+- ARP updates existing entries and adds only when none exist.
+- Logout token prefers the logout page; DHCP node follows parsed data.
+- Downloads check status first and accept short logs; upload reuses the
+  session and error helpers; WiFi retry verifies before resending.
+
+### Drift
+
+- Public IP button and message stay consistent on success and failure.
+- Error hints name the next step across VoIP, radio, crack, upload, and
+  notification paths.
+- Dead page constant, CSS, config name, and duplicate DHCP constant gone.
+- CRC, form value, and button helpers shared; server body reader shared.
+- Zip skips junk files; options reuse the shared origin checks.
+- Docs list edition deltas; label lock, auth log, and labels fixed.
+
 ## [0.1.4] - 2026-12-28
 
 Data fidelity, long-session, and UX fixes.

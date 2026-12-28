@@ -4,7 +4,7 @@
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 const PORT = 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
@@ -138,46 +138,62 @@ async function speedUp(secs) {
   }
   return { ok: true, bytes, ms: Date.now() - t0 };
 }
-function handleSpeed(req, res, headers) {
+function readJsonBody(req, res, headers, max) {
+  let aborted = false;
+  return new Promise((resolve) => {
+    let body = '', tooBig = false, ended = false, settled = false;
+    function settle(v) { if (!settled) { settled = true; clearTimeout(bodyTimer); v.isAborted = () => aborted; resolve(v); } }
+    const bodyTimer = setTimeout(() => {
+      if (ended) return;
+      ended = true; tooBig = true; aborted = true;
+      try { req.destroy(); } catch (e) {}
+      settle({ tooBig: true });
+    }, 10000);
+    req.on('close', () => { clearTimeout(bodyTimer); if (!ended) { ended = true; tooBig = true; aborted = true; settle({ tooBig: true }); } });
+    res.on('close', () => { if (!res.writableEnded) aborted = true; });
+    req.on('data', (c) => {
+      if (tooBig) return;
+      body += c;
+      if (body.length > max) {
+        tooBig = true; ended = true;
+        if (!aborted) { res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); }
+        try { req.destroy(); } catch (e) {}
+        settle({ tooBig: true });
+      }
+    });
+    req.on('end', () => {
+      ended = true;
+      if (tooBig) { settle({ tooBig: true }); return; }
+      let j = null;
+      try { j = JSON.parse(body); } catch (e) {}
+      settle({ json: j });
+    });
+  });
+}
+async function handleSpeed(req, res, headers) {
   if (speedBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'speed test already running' })); return; }
   speedBusy = true;
   res.on('error', () => {});
-  let body = '', tooBig = false, ended = false, aborted = false;
-  const bodyTimer = setTimeout(() => {
-    if (ended) return;
-    ended = true; tooBig = true; speedBusy = false;
-    try { req.destroy(); } catch (e) {}
-  }, 10000);
-  req.on('close', () => { clearTimeout(bodyTimer); if (!ended) { ended = true; tooBig = true; speedBusy = false; aborted = true; } });
-  res.on('close', () => { if (!res.writableEnded) aborted = true; });
-  req.on('data', (c) => {
-    if (tooBig) return;
-    body += c;
-    if (body.length > 1024) { tooBig = true; ended = true; speedBusy = false; clearTimeout(bodyTimer); if (!aborted) { res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); } req.destroy(); }
-  });
-  req.on('end', async () => {
-    ended = true;
-    clearTimeout(bodyTimer);
-    if (tooBig) return;
-    let j = null;
-    try { j = JSON.parse(body); } catch (e) {}
-    const op = j && j.op;
-    console.log('speed: ' + op);
-    try {
-      let r;
-      if (op === 'probe') r = await speedProbe();
-      else if (op === 'down') r = await speedDown(Math.min(10, Math.max(1, +j.secs || 6)));
-      else if (op === 'up') r = await speedUp(Math.min(10, Math.max(1, +j.secs || 5)));
-      else { if (!aborted) { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'unknown op' })); } return; }
-      if (aborted) return;
-      res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
-      res.end(JSON.stringify(r));
-    } catch (e) {
-      if (aborted) return;
-      res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
-      res.end(JSON.stringify({ ok: false, error: 'measurement failed' }));
-    } finally { speedBusy = false; }
-  });
+  const rb = await readJsonBody(req, res, headers, 1024);
+  if (rb.tooBig) { speedBusy = false; return; }
+  const isAborted = rb.isAborted;
+  const j = rb.json;
+  const op = j && j.op;
+  console.log('speed: ' + op);
+  try {
+    let r;
+    if (op === 'probe') r = await speedProbe();
+    else if (op === 'down') r = await speedDown(Math.min(10, Math.max(1, +j.secs || 6)));
+    else if (op === 'up') r = await speedUp(Math.min(10, Math.max(1, +j.secs || 5)));
+    else { if (!isAborted()) { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'unknown op' })); } return; }
+    if (isAborted()) return;
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+    res.end(JSON.stringify(r));
+  } catch (e) {
+    if (isAborted()) return;
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+    res.end(JSON.stringify({ ok: false, error: 'measurement failed' }));
+  } finally { speedBusy = false; }
 }
 function originOk(req) {
   const o = req.headers.origin;
@@ -216,28 +232,13 @@ const server = http.createServer((req, res) => {
     if (telnetBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'bridge busy, retry shortly' })); return; }
     telnetBusy = true;
     res.on('error', () => {});
-    let body = '', tooBig = false, ended = false, aborted = false;
-    const bodyTimer = setTimeout(() => {
-      if (ended) return;
-      ended = true; tooBig = true; telnetBusy = false;
-      try { req.destroy(); } catch (e) {}
-    }, 10000);
-    req.on('close', () => { clearTimeout(bodyTimer); if (!ended) { ended = true; tooBig = true; telnetBusy = false; aborted = true; } });
-    res.on('close', () => { if (!res.writableEnded) aborted = true; });
-    req.on('data', (c) => {
-      if (tooBig) return;
-      body += c;
-      if (body.length > 8192) { tooBig = true; ended = true; telnetBusy = false; clearTimeout(bodyTimer); if (!aborted) { res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); } req.destroy(); }
-    });
-    req.on('end', async () => {
-      ended = true;
-      clearTimeout(bodyTimer);
-      if (tooBig) return;
-      let j = null;
-      try { j = JSON.parse(body); } catch (e) {}
+    readJsonBody(req, res, headers, 8192).then(async (rb) => {
+      if (rb.tooBig) { telnetBusy = false; return; }
+      const isAborted = rb.isAborted;
+      const j = rb.json;
       const cmd = j && typeof j.cmd === 'string' ? j.cmd.trim().replace(/\s+/g, ' ') : '';
       const pw = j && typeof j.password === 'string' ? j.password : '';
-      const bad = (code, msg) => { telnetBusy = false; if (aborted) return; res.writeHead(code, headers); res.end(JSON.stringify({ ok: false, error: msg })); };
+      const bad = (code, msg) => { telnetBusy = false; if (isAborted()) return; res.writeHead(code, headers); res.end(JSON.stringify({ ok: false, error: msg })); };
       if (!telValid(cmd)) return bad(400, 'command rejected (display only …)');
       if (!pw || pw.length > 64 || /[\r\n]/.test(pw)) return bad(400, 'password empty or invalid');
       const effHost = (j && typeof j.host === 'string' && isPrivateHost(j.host)) ? j.host : ROUTER;
@@ -246,10 +247,10 @@ const server = http.createServer((req, res) => {
         const r = await telnetRun(cmd, pw, effHost);
         if (!r.ok && r.error === 'wrong root password') {
           authFails++;
-          console.log('telnet auth failed x' + authFails);
+          console.error('telnet auth failed x' + authFails);
           if (authFails >= AUTH_MAX_FAILS) {
             authLockedUntil = Date.now() + AUTH_LOCK_MS;
-            if (!aborted) {
+            if (!isAborted()) {
               res.writeHead(429, Object.assign({ 'Content-Type': 'application/json' }, headers));
               res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' }));
             }
@@ -259,11 +260,11 @@ const server = http.createServer((req, res) => {
         } else if (r.ok) {
           authFails = 0;
         }
-        if (aborted) return;
+        if (isAborted()) return;
         res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
         res.end(JSON.stringify(r));
       } catch (e) {
-        if (aborted) return;
+        if (isAborted()) return;
         res.writeHead(500, headers);
         res.end(JSON.stringify({ ok: false, error: 'bridge failed' }));
       } finally { telnetBusy = false; }

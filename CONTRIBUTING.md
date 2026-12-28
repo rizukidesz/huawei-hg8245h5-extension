@@ -30,7 +30,8 @@ Extension zip: `manifest.json` plus `background/`, `content/`, `icons/`,
 1. Fork and branch from `main`.
 2. Make the smallest change that fixes the issue. Match surrounding style.
 3. After touching the console, confirm the port still matches the
-   userscript source apart from the header and `CONSOLE_VER`.
+   userscript source apart from the header, `CONSOLE_VER`, `checkRelease`,
+   `checkServerVer`, and `paletteLastFocus`; beyond that it matches.
 4. Run `node --check` on every JS file you touched.
 5. Open a pull request describing what changed, why, and how you tested it.
 

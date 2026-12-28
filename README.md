@@ -1,6 +1,6 @@
 # HG8245H5 Console (extension)
 
-![version](https://img.shields.io/badge/version-0.1.4-blue)
+![version](https://img.shields.io/badge/version-0.1.5-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![mv3](https://img.shields.io/badge/manifest-MV3-orange)
 
@@ -17,7 +17,7 @@ Manual install, two ways. Both start the same:
 2. Turn on Developer mode (top right).
 3. Pick one:
    - **Release zip:** download the extension zip from Releases (plus the
-     server zip if you want Telnet and the speed test), unpack it anywhere,
+     server zip if you want Telnet and PC-measured speed (the in-browser speed test works without it)), unpack it anywhere,
      then use "Load unpacked" and point at the extension folder (the one containing manifest.json).
    - **Source folder:** use "Load unpacked" and point at this repo folder.
 
@@ -140,7 +140,7 @@ never commit secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.1.4.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.1.5.
 
 ## File map
 
