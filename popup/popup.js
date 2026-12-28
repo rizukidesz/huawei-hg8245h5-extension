@@ -27,7 +27,7 @@ async function checkServer() {
           return;
         }
         el.className = 'down';
-        el.textContent = 'Server version ' + (j.version || 'unknown') + ' does not match extension ' + manifestVer + '. Restart run.cmd.';
+        el.textContent = 'Local server version ' + (j.version || 'unknown') + ' does not match extension ' + manifestVer + '. Stop run.cmd (Ctrl+C), then double-click it again.';
         return;
       }
       el.className = 'down';
@@ -59,8 +59,7 @@ document.getElementById('open').addEventListener('click', async () => {
   chrome.tabs.create({ url });
 });
 
-document.getElementById('options').addEventListener('click', (e) => {
-  e.preventDefault();
+document.getElementById('options').addEventListener('click', () => {
   chrome.runtime.openOptionsPage();
 });
 

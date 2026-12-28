@@ -10,8 +10,7 @@ issues.
 - MV3 allows no remote code: no external scripts, no dynamic `eval`, no
   fetching executable code. Fetched data (speed test, IP lookup) stays
   data.
-- `content/console.js` is ES5 style (`var`, `function`, no modules) to
-  match the userscript it ports. Extension pages use modern JS.
+- `content/console.js` uses `var`, `function`, no modules (async/await and Web APIs allowed) to match the userscript it ports. Extension pages use modern JS.
 - Keep versions in sync: `manifest.json`, `CONSOLE_VER` in
   `content/console.js`, and `VERSION` in `server/server.js`
   always carry the same number.
@@ -24,8 +23,7 @@ issues.
 ## Release zips
 
 Extension zip: `manifest.json` plus `background/`, `content/`, `icons/`,
-`options/`, `popup/`, `shared/`, `LICENSE`. Server zip: `server.js`,
-`run.cmd`. Nothing else ships. Build them with `node scripts/zip.mjs`.
+`options/`, `popup/`, `shared/`, `LICENSE`. Server: `server/server.js`, `server/run.cmd` (inside a `server/` folder). Nothing else ships. Build them with `node scripts/zip.mjs`.
 
 ## Workflow
 

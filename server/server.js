@@ -4,10 +4,11 @@
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.1.3';
+const VERSION = '0.1.4';
 const PORT = 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
+if (process.env.QUIET === '1') console.log = function () {};
 const NODE_MAJOR = parseInt(String(process.versions.node || '').split('.')[0], 10);
 if (!NODE_MAJOR || NODE_MAJOR < 18) {
   console.error('Node 18 or newer is required. Found ' + process.versions.node + '.');
@@ -140,17 +141,19 @@ async function speedUp(secs) {
 function handleSpeed(req, res, headers) {
   if (speedBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'speed test already running' })); return; }
   speedBusy = true;
-  let body = '', tooBig = false, ended = false;
+  res.on('error', () => {});
+  let body = '', tooBig = false, ended = false, aborted = false;
   const bodyTimer = setTimeout(() => {
     if (ended) return;
     ended = true; tooBig = true; speedBusy = false;
     try { req.destroy(); } catch (e) {}
   }, 10000);
-  req.on('close', () => { if (!ended) { ended = true; speedBusy = false; } clearTimeout(bodyTimer); });
+  req.on('close', () => { clearTimeout(bodyTimer); if (!ended) { ended = true; tooBig = true; speedBusy = false; aborted = true; } });
+  res.on('close', () => { if (!res.writableEnded) aborted = true; });
   req.on('data', (c) => {
     if (tooBig) return;
     body += c;
-    if (body.length > 1024) { tooBig = true; ended = true; speedBusy = false; clearTimeout(bodyTimer); res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); req.destroy(); }
+    if (body.length > 1024) { tooBig = true; ended = true; speedBusy = false; clearTimeout(bodyTimer); if (!aborted) { res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); } req.destroy(); }
   });
   req.on('end', async () => {
     ended = true;
@@ -165,10 +168,12 @@ function handleSpeed(req, res, headers) {
       if (op === 'probe') r = await speedProbe();
       else if (op === 'down') r = await speedDown(Math.min(10, Math.max(1, +j.secs || 6)));
       else if (op === 'up') r = await speedUp(Math.min(10, Math.max(1, +j.secs || 5)));
-      else { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'unknown op' })); return; }
+      else { if (!aborted) { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'unknown op' })); } return; }
+      if (aborted) return;
       res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
       res.end(JSON.stringify(r));
     } catch (e) {
+      if (aborted) return;
       res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
       res.end(JSON.stringify({ ok: false, error: 'measurement failed' }));
     } finally { speedBusy = false; }
@@ -181,6 +186,7 @@ function originOk(req) {
   return !!m && isPrivateHost(m[1]);
 }
 const server = http.createServer((req, res) => {
+  res.on('error', () => {});
   const origin = req.headers.origin || '';
   const headers = {
     'Access-Control-Allow-Origin': originOk(req) && origin ? origin : 'http://127.0.0.1:' + PORT,
@@ -209,17 +215,19 @@ const server = http.createServer((req, res) => {
     if (Date.now() < authLockedUntil) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' })); return; }
     if (telnetBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'bridge busy, retry shortly' })); return; }
     telnetBusy = true;
-    let body = '', tooBig = false, ended = false;
+    res.on('error', () => {});
+    let body = '', tooBig = false, ended = false, aborted = false;
     const bodyTimer = setTimeout(() => {
       if (ended) return;
       ended = true; tooBig = true; telnetBusy = false;
       try { req.destroy(); } catch (e) {}
     }, 10000);
-    req.on('close', () => { if (!ended) { ended = true; telnetBusy = false; } clearTimeout(bodyTimer); });
+    req.on('close', () => { clearTimeout(bodyTimer); if (!ended) { ended = true; tooBig = true; telnetBusy = false; aborted = true; } });
+    res.on('close', () => { if (!res.writableEnded) aborted = true; });
     req.on('data', (c) => {
       if (tooBig) return;
       body += c;
-      if (body.length > 8192) { tooBig = true; ended = true; telnetBusy = false; clearTimeout(bodyTimer); res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); req.destroy(); }
+      if (body.length > 8192) { tooBig = true; ended = true; telnetBusy = false; clearTimeout(bodyTimer); if (!aborted) { res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); } req.destroy(); }
     });
     req.on('end', async () => {
       ended = true;
@@ -229,7 +237,7 @@ const server = http.createServer((req, res) => {
       try { j = JSON.parse(body); } catch (e) {}
       const cmd = j && typeof j.cmd === 'string' ? j.cmd.trim().replace(/\s+/g, ' ') : '';
       const pw = j && typeof j.password === 'string' ? j.password : '';
-      const bad = (code, msg) => { telnetBusy = false; res.writeHead(code, headers); res.end(JSON.stringify({ ok: false, error: msg })); };
+      const bad = (code, msg) => { telnetBusy = false; if (aborted) return; res.writeHead(code, headers); res.end(JSON.stringify({ ok: false, error: msg })); };
       if (!telValid(cmd)) return bad(400, 'command rejected (display only …)');
       if (!pw || pw.length > 64 || /[\r\n]/.test(pw)) return bad(400, 'password empty or invalid');
       const effHost = (j && typeof j.host === 'string' && isPrivateHost(j.host)) ? j.host : ROUTER;
@@ -241,17 +249,21 @@ const server = http.createServer((req, res) => {
           console.log('telnet auth failed x' + authFails);
           if (authFails >= AUTH_MAX_FAILS) {
             authLockedUntil = Date.now() + AUTH_LOCK_MS;
-            res.writeHead(429, Object.assign({ 'Content-Type': 'application/json' }, headers));
-            res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' }));
+            if (!aborted) {
+              res.writeHead(429, Object.assign({ 'Content-Type': 'application/json' }, headers));
+              res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' }));
+            }
             return;
           }
           await new Promise((rd) => setTimeout(rd, 2000));
         } else if (r.ok) {
           authFails = 0;
         }
+        if (aborted) return;
         res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
         res.end(JSON.stringify(r));
       } catch (e) {
+        if (aborted) return;
         res.writeHead(500, headers);
         res.end(JSON.stringify({ ok: false, error: 'bridge failed' }));
       } finally { telnetBusy = false; }

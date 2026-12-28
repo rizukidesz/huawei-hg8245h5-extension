@@ -82,7 +82,7 @@ function render(origins) {
     const status = document.createElement('span');
     status.className = 'dim';
     chrome.permissions.contains({ origins: [origin + '/*'] }).then((granted) => {
-      if (!granted) status.textContent = 'permission revoked, re-add';
+      if (!granted) status.textContent = 'Permission revoked. Remove this entry, then add it again.';
     }).catch(() => {});
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -152,7 +152,7 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
     }
     const granted = await chrome.permissions.request({ origins: [origin + '/*'] });
     if (!granted) {
-      say('Permission was not granted.', false);
+      say('Permission was not granted. Choose Add this site again and select Allow.', false);
       return;
     }
     const fresh = await loadOrigins();

@@ -6,6 +6,40 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.1.4] - 2026-12-28
+
+Data fidelity, long-session, and UX fixes.
+
+### Fidelity
+
+- Optic parser only reads Gen2 on worded status; Gen1 stays default.
+- Empty-list verifications reject truncated pages instead of passing.
+- WAN IP shows only when up; status helper covers Connected and Up.
+- DMZ verifies by domain prefix or an enabled entry with the same IP.
+- UPnP slave 404 reads as absent hardware, not a failure.
+- ACL re-reads fresh state before write and warns on HTTP WiFi drift.
+- Lab dumps redact by constructor argument position, not substrings.
+- Profiles drop the radio standard field; DNS turns optional.
+- Verify comparisons normalize MAC, IP, SSID, and numbers.
+- Firmware report falls back to a dash, never a guessed version.
+
+### Long session
+
+- Server survives client aborts; busy flags free on finish (or on pre-body abort).
+- Speed gauge stops on generation change; body reads time out.
+- Timers skip overlapped ticks; availability keeps polling in background.
+- Lab scan drops stale generations; debug log caps at 500 lines.
+- Profiles cap at 50; availability and speed history save under locks.
+- Reboot stops the speed test; label sync skips a focused input.
+- Server honors QUIET=1 for error-only logs.
+
+### UX
+
+- Docs use the exact server path, unpack target, and ES5 wording.
+- User-facing strings say Local server; options link to the README.
+- Public IP failure names Check public IP; empty states name Reload data.
+- Version mismatch tells how to restart run.cmd; headings clarified.
+
 ## [0.1.3] - 2026-12-28
 
 Transport, storage, and release fixes.

@@ -1,12 +1,11 @@
 # HG8245H5 Console (extension)
 
-![version](https://img.shields.io/badge/version-0.1.3-blue)
+![version](https://img.shields.io/badge/version-0.1.4-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![mv3](https://img.shields.io/badge/manifest-MV3-orange)
 
 A Chromium extension that replaces the stock web UI of the Huawei HG8245H5
-router with a modern dashboard: status, WiFi, diagnostics plus speed test,
-advanced, network, system, super-admin, help. Data comes straight from the
+router with a modern dashboard: overview, WiFi, diagnostics plus speed test, advanced, network, system, super-admin, help. Data comes straight from the
 router, no cloud account. This is the same console as the userscript edition,
 packaged as Manifest V3 so it installs without a userscript manager.
 
@@ -19,7 +18,7 @@ Manual install, two ways. Both start the same:
 3. Pick one:
    - **Release zip:** download the extension zip from Releases (plus the
      server zip if you want Telnet and the speed test), unpack it anywhere,
-     then use "Load unpacked" and point at the unpacked folder.
+     then use "Load unpacked" and point at the extension folder (the one containing manifest.json).
    - **Source folder:** use "Load unpacked" and point at this repo folder.
 
 The options page opens once after install. Open the router page (for
@@ -30,8 +29,8 @@ account, which is not in the budget right now. If you can help with that,
 open an issue.
 
 Release zips carry an allowlist only. Extension: `manifest.json` plus
-`background/`, `content/`, `icons/`, `options/`, `popup/`, `shared/`,
-`LICENSE`. Server: `server.js`, `run.cmd`. Build them with
+`background/`, `content/`, `icons/`, `options/`, `popup/`, `shared/` (shared origin module),
+`LICENSE`. Server: `server/server.js`, `server/run.cmd` (inside a `server/` folder). Build them with
 `node scripts/zip.mjs` (deterministic, no dependencies).
 
 ## Extension vs userscript
@@ -41,8 +40,8 @@ Same console, different shell:
 - No loader and no PIN step. The code ships inside the extension, so there
   is nothing to verify at load time.
 - No userscript manager needed.
-- Settings carry over. The console keeps its `hgconsole-*` keys in page
-  storage, so a router origin that already ran the userscript keeps its
+- Settings carry over. The console keeps its `hgconsole-*` keys in the
+  origin localStorage, so a router origin that already ran the userscript keeps its
   theme, tab, labels, and history under the extension.
 - Router coverage: six preset gateway addresses work out of the
   box (192.168.100.1, 192.168.18.1, 192.168.1.1, 192.168.0.1,
@@ -69,8 +68,8 @@ origins on browser start.
 
 The options page lists the default addresses (read-only) and the custom
 origins stored in `chrome.storage.local`. To add a router outside the
-defaults, type its address and choose Add this site. The browser asks
-permission once for that site, then the console runs there like on the
+defaults, type its address and choose Add this site, which asks the browser
+for permission once for that site. Then the console runs there like on the
 defaults. Removing an origin unregisters it and drops the permission.
 
 ## Server
@@ -83,10 +82,10 @@ Node 18. It lives in the `server` folder. Double-click `run.cmd` (Node
 18+ required, once per boot) and keep its window open while you use
 those features.
 
-The port is fixed at `18745`. The popup pings `http://127.0.0.1:18745/`
+Set `QUIET=1` to silence the server log except errors. The port is fixed at `18745`. The popup pings `http://127.0.0.1:18745/`
 and treats it as running only when the JSON reply has ok true and a
 matching version; anything else means the server is down or foreign.
-Telnet bridge and console-server measurement need http; the in-browser
+Telnet bridge and Local server measurement need http; the in-browser
 speed test also runs on https. POST bridges keep their JSON plus origin
 checks, and content scripts pass them like the userscript does because
 they run on the router origin.
@@ -112,9 +111,9 @@ they run on the router origin.
 - Credentials and router data stay between the browser, the router, and
   (when used) the local server on your own PC.
 - Three features reach the internet. The speed test measures download
-  with jsDelivr as a fallback and upload on Cloudflare only
-  (`speed.cloudflare.com`), and only when started. On boot (and whenever
-  the overview needs it) the
+  on Cloudflare with jsDelivr as a fallback and upload on Cloudflare only
+  (`speed.cloudflare.com`), and only when started. Ping uses jsDelivr as a
+  fallback too. On boot (and whenever the overview needs it) the
   console looks up the public IP via `ipapi.co` (fallback `api.ipify.org`)
   to show it next to the WAN IP; the Re-check button repeats it. The
   About tab asks `api.github.com` for the latest release tag to show an
@@ -141,7 +140,7 @@ never commit secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.1.3.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.1.4.
 
 ## File map
 
@@ -152,7 +151,7 @@ All notable changes live in `CHANGELOG.md`. Latest release: 0.1.3.
 - `options/`: options page (custom router origins, server notes).
 - `server/`: local bridge (`server.js`, `run.cmd`).
 - `icons/`: extension icons, generated by `scripts/icon.mjs`.
-- `scripts/zip.mjs`: deterministic release zip builder.
+- `scripts/zip.mjs`: deterministic release zip builder (output in `dist/`, never committed).
 - `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`: docs.
 
 ## Server endpoints
@@ -162,7 +161,7 @@ All notable changes live in `CHANGELOG.md`. Latest release: 0.1.3.
 | Method | Path | Purpose |
 | ------ | ---- | ------- |
 | GET | `/` | Status probe (JSON `{ok, version}`) |
-| POST | `/telnet` | Read-only Telnet bridge (`display …` commands only; settles 4 s, output cut at 64 KB) |
+| POST | `/telnet` | Read-only Telnet bridge (`display …` commands only; settles 4 s, output cut at 64,000 characters) |
 | POST | `/speed` | Speed test (`probe`, `down`, `up`) measured from the PC |
 
 Any other path returns 404. Only one Telnet and one speed test run at a
