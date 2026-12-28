@@ -7261,7 +7261,8 @@ function start() {
   if (!de) { document.addEventListener('DOMContentLoaded', start); return; }
   try { migrateV1(); } catch (e) {}
   try { bindStorageSync(); } catch (e) {}
-  if (!start._bu) { start._bu = true; try { window.addEventListener('beforeunload', function (e) { if (saving) e.preventDefault(); }); } catch (e) {} }
+  // Any disabled button means an operation is running; every save handler disables its button.
+  if (!start._bu) { start._bu = true; try { window.addEventListener('beforeunload', function (e) { if (document.querySelector('#hgconsole button:disabled')) e.preventDefault(); }); } catch (e) {} }
   var off = false;
   try { off = sessionStorage.getItem(OFF_KEY) === OFF_VAL; } catch (e) {}
   try {
