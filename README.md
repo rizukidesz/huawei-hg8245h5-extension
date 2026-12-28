@@ -1,0 +1,160 @@
+# HG8245H5 Console (extension)
+
+![version](https://img.shields.io/badge/version-0.1.0-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+![mv3](https://img.shields.io/badge/manifest-MV3-orange)
+
+A Chromium extension that replaces the stock web UI of the Huawei HG8245H5
+router with a modern dashboard: status, WiFi, diagnostics plus speed test,
+advanced, network, system, help. Data comes straight from the router, no
+cloud account. This is the same console as the userscript edition, packaged
+as Manifest V3 so it installs without a userscript manager.
+
+## Install
+
+Manual install, two ways. Both start the same:
+
+1. Open `chrome://extensions`.
+2. Turn on Developer mode (top right).
+3. Pick one:
+   - **Release zip:** download the extension zip from Releases (plus the
+     server zip if you want Telnet and the speed test), unpack it anywhere,
+     then use "Load unpacked" and point at the unpacked folder.
+   - **Source folder:** use "Load unpacked" and point at this repo folder.
+
+The options page opens once after install. Open the router page (for
+example `http://192.168.100.1`) and the console loads automatically.
+
+Not in the Chrome Web Store yet. Publishing needs a paid developer
+account, which is not in the budget right now. If you can help with that,
+open an issue.
+
+## Extension vs userscript
+
+Same console, different shell:
+
+- No loader and no PIN step. The code ships inside the extension, so there
+  is nothing to verify at load time.
+- No userscript manager needed.
+- Settings carry over. The console keeps its `hgconsole-*` keys in page
+  storage, so a router origin that already ran the userscript keeps its
+  theme, tab, labels, and history under the extension.
+- Router coverage: six preset gateway addresses work out of the
+  box (192.168.100.1, 192.168.18.1, 192.168.1.1, 192.168.0.1,
+  192.168.3.1, 10.0.0.1 over http and https); others can be added on
+  the options page.
+
+## Permissions
+
+Each requested permission has one job:
+
+| Permission | Why |
+| ---------- | --- |
+| `storage` | Remembers custom router origins. |
+| `scripting` | Runs the console on router addresses added through the options page. |
+| Host `http://127.0.0.1:18745/*` | Pings the optional local server so the popup can show its status. |
+| Content script on 6 preset gateways | Injects the console on the default router addresses. |
+| Optional hosts `http://*/*`, `https://*/*` | Only asked per site, when a router outside the default list is added. |
+
+No remote code, no analytics, no always-on background work. The service
+worker only opens the options page on install and re-registers custom
+origins on browser start.
+
+## Options
+
+The options page lists the default addresses (read-only) and the custom
+origins stored in `chrome.storage.local`. To add a router outside the
+defaults, type its address and choose Add this site. The browser asks
+permission once for that site, then the console runs there like on the
+defaults. Removing an origin unregisters it and drops the permission.
+
+## Server
+
+The optional bridge is unchanged from the userscript edition: read-only
+Telnet (WAP CLI) and a speed test measured from the PC. It lives in the
+`server` folder. Double-click `run.cmd` (Node 18+ required, once per
+boot) and keep its window open while you use those features.
+
+The port is fixed at `18745`. The popup pings `http://127.0.0.1:18745/`
+and treats any reply as running; a failed request means the server is
+down. POST bridges keep their JSON plus origin checks, and content
+scripts pass them like the userscript does because they run on the
+router origin.
+
+## Security
+
+- The Telnet bridge accepts `display` commands only, a strict pattern
+  (display plus 1-60 safe characters), and one call at a time. It cannot
+  change router settings.
+- The server only talks to private router addresses. A public host in a
+  request falls back to the default router address.
+- The server binds to all local interfaces so phones can reach it. Anyone
+  on the LAN can run the speed test. The Telnet bridge still needs the
+  root password on every call, and the console never stores that password.
+- Decrypted config output contains plaintext passwords. Do not share it in
+  chats or on the web.
+- This is a router admin tool. Use it only on hardware you own. A wrong
+  setting can drop the internet or lock the router.
+
+## Privacy
+
+- Credentials and router data stay between the browser, the router, and
+  (when used) the local server on your own PC.
+- Two features reach the internet. The speed test measures against
+  Cloudflare (`speed.cloudflare.com`, with jsDelivr as a fallback), and
+  only when started. On boot (and whenever the overview needs it) the
+  console looks up the public IP via `ipapi.co` (fallback `api.ipify.org`)
+  to show it next to the WAN IP; the Re-check button repeats it. Those
+  services see the public IP, but no router data is sent.
+
+## Roadmap
+
+- [ ] Chrome Web Store release (blocked on the developer fee, see Install).
+- [ ] Firefox port, if the scripting API gap stays small.
+- [ ] More origin presets for common Huawei defaults.
+- [ ] Version notice when a new release is published.
+
+Won't do: cloud accounts, analytics, or write-capable Telnet. The bridge
+stays read-only by design.
+
+## Contributing
+
+Outside contributions are welcome, from typo fixes to new firmware
+coverage. The full guide is in `CONTRIBUTING.md`. Short version: fork,
+branch, keep strings and comments English, keep the manifest and console
+versions in sync, run `node --check` on every JS file, and never commit
+secrets, serial numbers, or LAN captures.
+
+## Changelog
+
+All notable changes live in `CHANGELOG.md`. Latest release: 0.1.0
+(first extension release).
+
+## File map
+
+- `manifest.json`: MV3 manifest (action, options, background, permissions).
+- `content/console.js`: the console, ported from the userscript.
+- `background/service-worker.js`: install onboarding, custom origin restore.
+- `popup/`: toolbar popup (version, server status, open router).
+- `options/`: options page (custom router origins, server notes).
+- `server/`: local bridge (`server.js`, `run.cmd`).
+- `icons/`: extension icons, generated by `scripts/icon.mjs`.
+- `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`: docs.
+
+## Server endpoints
+
+`server.js` serves static files plus two JSON bridges (POST):
+
+| Method | Path | Purpose |
+| ------ | ---- | ------- |
+| GET | `/` | This README |
+| POST | `/telnet` | Read-only Telnet bridge (`display …` commands only; settles 4 s, output cut at 64 KB) |
+| POST | `/speed` | Speed test (`probe`, `down`, `up`) measured from the PC |
+
+Any other path returns 404. Only one Telnet and one speed test run at a
+time (extra calls get 429).
+
+## Attribution
+
+Protocols were mapped from open-source research. The full list is inside
+the console (Help > Attribution).

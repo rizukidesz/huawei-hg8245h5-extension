@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HG8245H5 Console options</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1>HG8245H5 Console options</h1>
+
+  <section aria-labelledby="h-default">
+    <h2 id="h-default">Covered by default</h2>
+    <p>The console runs on these addresses with no setup:</p>
+    <ul>
+      <li><code>http://192.168.100.1</code>, <code>http://192.168.18.1</code>, <code>http://192.168.1.1</code></li>
+      <li><code>http://192.168.0.1</code>, <code>http://192.168.3.1</code>, <code>http://10.0.0.1</code></li>
+    </ul>
+    <p>Each over <code>http</code> and <code>https</code>.</p>
+  </section>
+
+  <section aria-labelledby="h-custom">
+    <h2 id="h-custom">Other router addresses</h2>
+    <p>If the router lives outside the list above, add its address here.
+    The browser asks permission once per site.</p>
+    <ul id="custom"></ul>
+    <p id="empty">No other addresses yet.</p>
+    <form id="add-form">
+      <label for="url">Router address</label>
+      <input type="url" id="url" name="url" placeholder="http://192.168.1.1"
+        inputmode="url" autocomplete="url" required>
+      <button type="submit" class="primary">Add this site</button>
+    </form>
+    <p id="message" role="status"></p>
+  </section>
+
+  <section aria-labelledby="h-server">
+    <h2 id="h-server">Local server</h2>
+    <p>The optional bridge (read-only Telnet, speed test measured from the PC)
+    listens on port <code>18745</code>. Start it with <code>run.cmd</code>
+    from the <code>server</code> folder, once per boot. Details are in the
+    <code>README.md</code> file.</p>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>
