@@ -147,7 +147,13 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
       return;
     }
     if (PRESETS.includes(origin)) {
-      say('That address is already covered by default.', false);
+      input.value = '';
+      say('That address already works with no setup.', true);
+      document.getElementById('url').focus();
+      return;
+    }
+    if (origins.length >= 50) {
+      say('Address list is full (max 50). Delete one first.', false);
       return;
     }
     const granted = await chrome.permissions.request({ origins: [origin + '/*'] });
@@ -162,7 +168,14 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
       return;
     }
     if (PRESETS.includes(origin)) {
-      say('That address is already covered by default.', false);
+      input.value = '';
+      say('That address already works with no setup.', true);
+      render(fresh);
+      document.getElementById('url').focus();
+      return;
+    }
+    if (fresh.length >= 50) {
+      say('Address list is full (max 50). Delete one first.', false);
       render(fresh);
       return;
     }

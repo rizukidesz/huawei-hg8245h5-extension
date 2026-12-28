@@ -31,11 +31,11 @@ async function checkServer() {
         return;
       }
       el.className = 'down';
-      el.textContent = 'Something else answers on port 18745. Stop it, then start run.cmd.';
+      el.textContent = 'Something else is using port 18745. Stop it, then start run.cmd.';
       return;
     }
     el.className = 'down';
-    el.textContent = 'Something else answers on port 18745. Stop it, then start run.cmd.';
+    el.textContent = 'Something else is using port 18745. Stop it, then start run.cmd.';
   } catch (e) {
     el.className = 'down';
     el.textContent = 'Local server is not running. Start it with run.cmd.';
@@ -65,4 +65,16 @@ document.getElementById('options').addEventListener('click', () => {
 
 document.getElementById('recheck').addEventListener('click', checkServer);
 
+async function maybeShowPresets() {
+  try {
+    const stored = await chrome.storage.local.get('customOrigins');
+    const saved = stored.customOrigins;
+    const has = Array.isArray(saved) && saved.some((c) => validPrivateOrigin(c));
+    document.getElementById('presets').hidden = has;
+  } catch (e) {
+    document.getElementById('presets').hidden = false;
+  }
+}
+
 checkServer();
+maybeShowPresets();

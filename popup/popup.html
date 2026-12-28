@@ -9,8 +9,20 @@
 <body>
 <main>
   <h1>HG8245H5 Console <span id="version"></span></h1>
-  <p id="server" role="status">Checking the local server…</p>
+  <p id="server" role="status">Checking the Local server…</p>
+  <p>Reload the router page after enable or update.</p>
   <button type="button" id="open" class="primary" title="Opens the default gateway, or the first custom address if one is saved.">Open router page</button>
+  <div id="presets" hidden>
+    <p>If the router is not at these addresses, add it in Options.</p>
+    <ul>
+      <li><code>http://192.168.100.1</code></li>
+      <li><code>http://192.168.18.1</code></li>
+      <li><code>http://192.168.1.1</code></li>
+      <li><code>http://192.168.0.1</code></li>
+      <li><code>http://192.168.3.1</code></li>
+      <li><code>http://10.0.0.1</code></li>
+    </ul>
+  </div>
   <nav>
     <button type="button" class="linkbtn" id="options">Options</button>
     <button type="button" class="linkbtn" id="recheck">Re-check</button>

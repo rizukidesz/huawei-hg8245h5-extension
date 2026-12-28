@@ -1,15 +1,19 @@
 import { validPrivateOrigin } from '../shared/origin-check.js';
 
-// Re-registers the custom router origins on every browser start. Content
+// Re-registers the custom router addresses on every browser start. Content
 // scripts declared in the manifest cover six preset gateway addresses; anything the
 // user added on the options page lives here. Mirrors options.js.
 async function ensureCustomScripts() {
   const stored = await chrome.storage.local.get('customOrigins');
   const saved = stored.customOrigins;
-  const list = (Array.isArray(saved) ? saved : [])
-    .filter((o) => typeof o === 'string' && o.length > 0)
+  const raw = (Array.isArray(saved) ? saved : [])
+    .filter((o) => typeof o === 'string' && o.length > 0);
+  const list = raw
     .map(validPrivateOrigin)
     .filter((o) => o !== null);
+  if (Array.isArray(saved) && list.length !== raw.length) {
+    try { await chrome.storage.local.set({ customOrigins: list }); } catch (e) {}
+  }
   try {
     await chrome.scripting.unregisterContentScripts({ ids: ['router-custom'] });
   } catch (e) {
@@ -32,16 +36,16 @@ function ensureScheduled() {
   return pending;
 }
 
-ensureScheduled().catch((e) => console.warn('Custom origins restore failed.', e));
+ensureScheduled().catch((e) => console.warn('Custom router addresses restore failed.', e));
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
     console.log('HG8245H5 Console installed.');
     chrome.runtime.openOptionsPage();
   }
-  ensureScheduled().catch((e) => console.warn('Custom origins restore failed.', e));
+  ensureScheduled().catch((e) => console.warn('Custom router addresses restore failed.', e));
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  ensureScheduled().catch((e) => console.warn('Custom origins restore failed.', e));
+  ensureScheduled().catch((e) => console.warn('Custom router addresses restore failed.', e));
 });

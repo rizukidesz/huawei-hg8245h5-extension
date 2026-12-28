@@ -4,7 +4,7 @@
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.1.6';
+const VERSION = '0.1.7';
 const PORT = 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
@@ -183,8 +183,11 @@ async function handleSpeed(req, res, headers) {
   try {
     let r;
     if (op === 'probe') r = await speedProbe();
-    else if (op === 'down') r = await speedDown(Math.min(10, Math.max(1, +j.secs || 6)));
-    else if (op === 'up') r = await speedUp(Math.min(10, Math.max(1, +j.secs || 5)));
+    else if (op === 'down' || op === 'up') {
+      const secs = j && j.secs;
+      if (!Number.isInteger(secs) || secs < 1 || secs > 10) { if (!isAborted()) { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'secs must be 1 to 10' })); } return; }
+      r = op === 'down' ? await speedDown(secs) : await speedUp(secs);
+    }
     else { if (!isAborted()) { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'unknown op' })); } return; }
     if (isAborted()) return;
     res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
@@ -240,8 +243,10 @@ const server = http.createServer((req, res) => {
       const pw = j && typeof j.password === 'string' ? j.password : '';
       const bad = (code, msg) => { telnetBusy = false; if (isAborted()) return; res.writeHead(code, headers); res.end(JSON.stringify({ ok: false, error: msg })); };
       if (!telValid(cmd)) return bad(400, 'command rejected (display only …)');
-      if (!pw || pw.length > 64 || /[\r\n]/.test(pw)) return bad(400, 'password empty or invalid');
-      const effHost = (j && typeof j.host === 'string' && isPrivateHost(j.host)) ? j.host : ROUTER;
+      if (!pw || !pw.trim() || pw.length > 64 || /[\r\n]/.test(pw)) return bad(400, 'password empty or invalid');
+      const rawHost = j && typeof j.host === 'string' ? j.host : '';
+      if (rawHost && !isPrivateHost(rawHost)) return bad(400, 'host must be a private LAN address');
+      const effHost = rawHost && isPrivateHost(rawHost) ? rawHost : ROUTER;
       console.log('telnet: ' + cmd + ' @ ' + effHost);
       try {
         const r = await telnetRun(cmd, pw, effHost);
@@ -280,10 +285,10 @@ const server = http.createServer((req, res) => {
   res.writeHead(404, headers); res.end('nf'); return;
 });
 server.on('error', (e) => {
-  if (e && e.code === 'EADDRINUSE') console.error('Port ' + PORT + ' is already in use. Close the other console server first.');
-  else console.error('Server failed: ' + (e && e.message ? e.message : e));
+  if (e && e.code === 'EADDRINUSE') console.error('Port ' + PORT + ' is already in use. Close the other local server first.');
+  else console.error('Local server failed: ' + (e && e.message ? e.message : e));
   process.exit(1);
 });
 server.listen(PORT, '127.0.0.1', () => {
-  console.log('Console server ' + VERSION + ' running, loopback only (Ctrl+C to stop): http://127.0.0.1:' + PORT);
+  console.log('Local server ' + VERSION + ' running, loopback only (Ctrl+C to stop): http://127.0.0.1:' + PORT);
 });

@@ -6,6 +6,40 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.1.7] - 2026-12-29
+
+Boot, copy, and validation fixes.
+
+### Boot
+
+- Role unknown asks for Reload data instead of opening gated handlers.
+- Login shows FailStat, fetches a fresh token, and re-checks lockout at zero.
+- Availability skips empty boot records; reload during WiFi save asks first.
+- Server mismatch suggests reload and names stale content when outdated.
+- Popup and options remind to reload the router page after enable or update.
+- Off-mode pill returns after retries; popup lists presets when empty.
+- Help About resets saved data; uninstall keeps origin data by design.
+- Service worker cleans invalid origins; stale tabs reload after 5 minutes.
+
+### Copy
+
+- Profile, sign-in, and Local server names match their buttons.
+- Reload, Choose, Find page, and Try again wording unified.
+- Theme, shortcut, Telnet, and speed labels corrected.
+- Docs use Local server, plain wording, and active voice.
+
+### Bounds
+
+- DNS, NTP, domain, and LAN IP reject zero-padded and IP-shaped input.
+- DHCP duplicates, WEP keys, and 64-hex PSK handled; SSID trims.
+- Account, DDNS, ARP, channel, profile, and WAP limits tightened.
+- Server rejects whitespace passwords, bad secs, and invalid hosts.
+- Crack wordlist and custom origins capped; SSID maxlength removed.
+
+### Shell
+
+- Preset addresses on the options page confirm success with no setup.
+
 ## [0.1.6] - 2026-12-29
 
 Accessibility, error recovery, and performance fixes.
@@ -16,7 +50,7 @@ Accessibility, error recovery, and performance fixes.
   or renamed device instead of jumping to the top.
 - Operation results, speed test phases, theme changes, and palette
   picks are announced to screen readers.
-- Command palette exposes a listbox with arrow-key announcements;
+- Find page exposes a listbox with arrow-key announcements;
   buttons and links meet the 44 px touch target.
 - Tables carry labels with screen-reader headers on small screens;
   login uses a real form; skip link and headings added.
@@ -106,8 +140,8 @@ Data fidelity, long-session, and UX fixes.
 
 ### UX
 
-- Docs use the exact server path, unpack target, and ES5 wording.
-- User-facing strings say Local server; options link to the README.
+- Docs use the exact server path, unpack target, and plain wording.
+- Options link to the README.
 - Public IP failure names Check public IP; empty states name Reload data.
 - Version mismatch tells how to restart run.cmd; headings clarified.
 
@@ -174,7 +208,7 @@ Shell, content, and docs fixes.
 - Server section lists the delta from the userscript edition.
 - Privacy counts three internet features in one list.
 - Release zips allowlist extension and server files.
-- Telnet bridge and console-server measurement need http; the
+- Telnet and Local server measurement need http; the
   in-browser speed test also runs on https.
 
 ## [0.1.1] - 2026-12-28
@@ -197,9 +231,9 @@ Security, content, and shell fixes.
 
 ### Shell
 
-- Custom origins skip corrupt entries instead of failing the register.
+- Custom router addresses skip corrupt entries instead of failing the register.
 - Preset addresses are rejected with a hint on the options page.
-- Remove failures are reported; install restores custom origins.
+- Remove failures are reported; install restores custom router addresses.
 - Boot checks for Node 18 or newer in `run.cmd` and `server.js`.
 
 ## [0.1.0] - 2026-12-28
@@ -210,9 +244,9 @@ First extension release. Ports the userscript console to Chromium MV3.
 
 - MV3 manifest: action popup, options page, service worker, content script
   on six preset gateway addresses, optional hosts for the rest.
-- Toolbar popup: extension version, local server status, open router
+- Toolbar popup: extension version, Local server status, open router
   button, links to options and the project site.
-- Options page: read-only default addresses, custom router origins with
+- Options page: read-only default addresses, custom router addresses with
   per-site permission grants, server notes.
 - Generated icons (16/48/128) via a zero-dependency Node script.
 
