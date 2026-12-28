@@ -17,8 +17,13 @@ async function loadOrigins() {
 
 // Registration mirrors background/service-worker.js: at most one extra
 // content script, rebuilt from storage on every change.
-async function applyOrigins(origins) {
-  const valid = origins.map(validPrivateOrigin).filter((o) => o !== null);
+async function applyOrigins(origins, basis) {
+  const fresh = await loadOrigins().catch(() => []);
+  const base = Array.isArray(basis) ? basis : fresh;
+  const removed = base.filter((o) => !origins.includes(o));
+  const added = origins.filter((o) => !base.includes(o));
+  const merged = Array.from(new Set([...fresh.filter((o) => !removed.includes(o)), ...added]));
+  const valid = merged.map(validPrivateOrigin).filter((o) => o !== null);
   let previous = [];
   try {
     previous = await loadOrigins();
@@ -85,10 +90,11 @@ function render(origins) {
     remove.setAttribute('aria-label', 'Remove ' + origin);
     remove.addEventListener('click', async () => {
       remove.disabled = true;
-      const next = (await loadOrigins()).filter((o) => o !== origin);
+      const current = await loadOrigins();
+      const next = current.filter((o) => o !== origin);
       let applied;
       try {
-        applied = await applyOrigins(next);
+        applied = await applyOrigins(next, current);
       } catch (e) {
         say('Could not remove that address. Try again.', false);
         remove.disabled = false;
@@ -160,7 +166,7 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
       render(fresh);
       return;
     }
-    const applied = await applyOrigins([...fresh, origin]);
+    const applied = await applyOrigins([...fresh, origin], fresh);
     render(applied);
     input.value = '';
     say('Added ' + origin + '.', true);
@@ -170,6 +176,12 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
   } finally {
     btn.disabled = false;
   }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !changes[STORE_KEY]) return;
+  const next = changes[STORE_KEY].newValue;
+  render((Array.isArray(next) ? next : []).filter((o) => typeof o === 'string'));
 });
 
 loadOrigins().then(render).catch(() => say('Could not load saved addresses. Reload the page.', false));

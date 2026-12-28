@@ -6,6 +6,39 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.1.3] - 2026-12-28
+
+Transport, storage, and release fixes.
+
+### Transport
+
+- Write handlers stop silently when the tab changes mid-flight; buttons
+  disable during the run and re-enable on every exit path.
+- Loaders carry a generation guard so a stale tab never overwrites state.
+- Reader errors name the cause (`http-*`, `timeout`); offline PCs get a
+  plain no-network message without a fetch.
+- Bridge passes server error text through; oversized bodies get a JSON
+  413; slow POST bodies time out after 10 s.
+- WAP CLI runs one command at a time with stale-output checks; Super and
+  Speed tabs warn when the server version mismatches.
+- Logout times out after 8 s and treats an expired session as logged out.
+
+### Storage
+
+- Availability, profiles, labels, and DNS default ignore corrupt entries.
+- Profiles and labels save under a lock with read-back verification;
+  concurrent tabs re-render on storage changes.
+- DNS default gets a reset link; DDNS password leaves the draft snapshot.
+- Profile saves validate before write; bridge failures clear the cached
+  server flag after two misses; revoked notification permission clears.
+- Snapshots drop on verified success and restore on refresh.
+
+### Release
+
+- Deterministic release zip builder (`scripts/zip.mjs`, stdlib only).
+- Extension zip includes `LICENSE`; docs note the one-line build.
+- Manifest description lists super-admin; versions stay in sync.
+
 ## [0.1.2] - 2026-12-28
 
 Shell, content, and docs fixes.

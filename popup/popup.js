@@ -1,5 +1,7 @@
 'use strict';
 
+import { validPrivateOrigin } from '../shared/origin-check.js';
+
 const SERVER = 'http://127.0.0.1:18745/';
 const DEFAULT_ROUTER = 'http://192.168.100.1';
 
@@ -45,8 +47,11 @@ document.getElementById('open').addEventListener('click', async () => {
   try {
     const stored = await chrome.storage.local.get('customOrigins');
     const saved = stored.customOrigins;
-    if (Array.isArray(saved) && saved.length > 0 && typeof saved[0] === 'string' && saved[0]) {
-      url = saved[0];
+    if (Array.isArray(saved)) {
+      for (const cand of saved) {
+        const good = validPrivateOrigin(cand);
+        if (good) { url = good; break; }
+      }
     }
   } catch (e) {
     // Fall through to default.

@@ -19,3 +19,5 @@ staevent*.log
 MEMORI-SESI.md
 # omp agent dir (local only, never commit)
 .omp/
+# release zips (built by scripts/zip.mjs, never commit)
+dist/

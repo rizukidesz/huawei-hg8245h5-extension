@@ -4,7 +4,7 @@
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.1.2';
+const VERSION = '0.1.3';
 const PORT = 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
@@ -141,14 +141,20 @@ function handleSpeed(req, res, headers) {
   if (speedBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'speed test already running' })); return; }
   speedBusy = true;
   let body = '', tooBig = false, ended = false;
-  req.on('close', () => { if (!ended) speedBusy = false; });
+  const bodyTimer = setTimeout(() => {
+    if (ended) return;
+    ended = true; tooBig = true; speedBusy = false;
+    try { req.destroy(); } catch (e) {}
+  }, 10000);
+  req.on('close', () => { if (!ended) { ended = true; speedBusy = false; } clearTimeout(bodyTimer); });
   req.on('data', (c) => {
     if (tooBig) return;
     body += c;
-    if (body.length > 1024) { tooBig = true; ended = true; speedBusy = false; res.writeHead(413, headers); res.end('too big'); req.destroy(); }
+    if (body.length > 1024) { tooBig = true; ended = true; speedBusy = false; clearTimeout(bodyTimer); res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); req.destroy(); }
   });
   req.on('end', async () => {
     ended = true;
+    clearTimeout(bodyTimer);
     if (tooBig) return;
     let j = null;
     try { j = JSON.parse(body); } catch (e) {}
@@ -204,14 +210,20 @@ const server = http.createServer((req, res) => {
     if (telnetBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'bridge busy, retry shortly' })); return; }
     telnetBusy = true;
     let body = '', tooBig = false, ended = false;
-    req.on('close', () => { if (!ended) telnetBusy = false; });
+    const bodyTimer = setTimeout(() => {
+      if (ended) return;
+      ended = true; tooBig = true; telnetBusy = false;
+      try { req.destroy(); } catch (e) {}
+    }, 10000);
+    req.on('close', () => { if (!ended) { ended = true; telnetBusy = false; } clearTimeout(bodyTimer); });
     req.on('data', (c) => {
       if (tooBig) return;
       body += c;
-      if (body.length > 8192) { tooBig = true; ended = true; telnetBusy = false; res.writeHead(413, headers); res.end('too big'); req.destroy(); }
+      if (body.length > 8192) { tooBig = true; ended = true; telnetBusy = false; clearTimeout(bodyTimer); res.writeHead(413, Object.assign({ 'Content-Type': 'application/json' }, headers)); res.end(JSON.stringify({ ok: false, error: 'too big' })); req.destroy(); }
     });
     req.on('end', async () => {
       ended = true;
+      clearTimeout(bodyTimer);
       if (tooBig) return;
       let j = null;
       try { j = JSON.parse(body); } catch (e) {}

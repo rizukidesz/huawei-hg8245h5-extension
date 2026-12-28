@@ -12,8 +12,9 @@ issues.
   data.
 - `content/console.js` is ES5 style (`var`, `function`, no modules) to
   match the userscript it ports. Extension pages use modern JS.
-- Keep versions in sync: `manifest.json` and `CONSOLE_VER` in
-  `content/console.js` always carry the same number.
+- Keep versions in sync: `manifest.json`, `CONSOLE_VER` in
+  `content/console.js`, and `VERSION` in `server/server.js`
+  always carry the same number.
 - Icons are generated: edit `scripts/icon.mjs`, rerun it, commit the PNGs.
 - No dependencies in the repo. Test harnesses live outside the repo and
   are deleted after they pass.
@@ -23,8 +24,8 @@ issues.
 ## Release zips
 
 Extension zip: `manifest.json` plus `background/`, `content/`, `icons/`,
-`options/`, `popup/`, `shared/`. Server zip: `server.js`, `run.cmd`.
-Nothing else ships.
+`options/`, `popup/`, `shared/`, `LICENSE`. Server zip: `server.js`,
+`run.cmd`. Nothing else ships. Build them with `node scripts/zip.mjs`.
 
 ## Workflow
 
@@ -39,7 +40,7 @@ Nothing else ships.
 
 - [ ] Strings and comments in English.
 - [ ] `node --check` passes on all touched JS files.
-- [ ] Manifest and console versions match (if either changed).
+- [ ] Manifest, console, and server versions match (if any changed).
 - [ ] Icons regenerated and committed (if the icon script changed).
 - [ ] No secrets, captures, or temp files included.
 - [ ] `CHANGELOG.md` updated under Unreleased.

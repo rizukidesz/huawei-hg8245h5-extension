@@ -1,4 +1,4 @@
-// HG8245H5 Console 0.1.2, extension content script. Port of console.user.js without the userscript header.
+// HG8245H5 Console 0.1.3, extension content script. Port of console.user.js without the userscript header.
 (function () {
 'use strict';
 
@@ -63,7 +63,7 @@ var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
 var OFF_KEY = 'hgconsole';
 var OFF_VAL = 'off2';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.1.2';
+var CONSOLE_VER = '0.1.3';
 var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
 var WAN_SRC = null;
 var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];
@@ -1307,13 +1307,20 @@ function fetchT(url, opt, ms) {
     throw e;
   });
 }
-async function apiText(path, body) {
+function readErr(e) {
+  var m = e && e.message ? String(e.message) : 'network';
+  return m;
+}
+function offlineNow() {
+  try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch (e) { return false; }
+}
+async function apiText(path, body, ms) {
   var opt = { method: body == null ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store' };
   if (body != null) {
     opt.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
     opt.body = body;
   }
-  var resp = await fetchT('/' + path, opt);
+  var resp = await fetchT('/' + path, opt, ms || 20000);
   var text = await resp.text();
   if (looksLoggedOut(resp, text)) throw new SessionExpired();
   if (!resp.ok) throw new Error('http-' + resp.status);
@@ -1389,17 +1396,17 @@ async function doLogout() {
   S.telnetPw = '';
   var token = '';
   try {
-    token = parseOnttoken(await apiText(RAND_TOKEN_PAGE)) || stripBom(await apiText(RAND_PAGE, '')).trim();
-  } catch (e) { token = ''; }
+    token = parseOnttoken(await apiText(RAND_TOKEN_PAGE, null, 8000)) || stripBom(await apiText(RAND_PAGE, '', 8000)).trim();
+  } catch (e) { if (e && e.expired) { location.href = '/'; return; } token = ''; }
   var ok = false;
   try {
     var r = await fetchT('/logout.cgi?RequestFile=html/logout.html', {
       method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'x.X_HW_Token=' + encodeURIComponent(token)
-    });
+    }, 8000);
     ok = !!(r && r.ok);
-  } catch (e) {}
+  } catch (e) { if (e && e.expired) { location.href = '/'; return; } }
   if (ok) { location.href = '/'; return; }
   clearInterval(reloadTimer);
   clearInterval(availTimer);
@@ -1575,7 +1582,7 @@ async function onRevealPsk(i, link) {
     if (e && e.expired) return boot(true);
     if (link.isConnected) link.textContent = old;
     msg = document.getElementById('msg' + i) || msg;
-    msg.className = 'msg err'; msg.textContent = 'Failed to read config. Try downloading it manually.';
+    msg.className = 'msg err'; msg.textContent = 'Failed to read config (' + readErr(e) + '). Try downloading it manually.';
   }
 }
 async function downloadConfig() {
@@ -1613,9 +1620,26 @@ async function downloadStaLog() {
 }
 var DNS_ORIG_KEY = 'hgconsole-dns-orig';
 var LABELS_KEY = 'hgconsole-devlabels';
-function devLabels() { return loadJSON(LABELS_KEY, {}) || {}; }
+function devLabels() {
+  var m = loadJSON(LABELS_KEY, {}) || {};
+  var out = {};
+  Object.keys(m).forEach(function (k) {
+    if (typeof m[k] === 'string' && m[k]) out[k] = m[k].slice(0, 40);
+  });
+  return out;
+}
 function devLabel(mac) { return devLabels()[(mac || '').toUpperCase()] || ''; }
 var PROFILES_KEY = 'hgconsole-profiles';
+function loadProfiles() {
+  var a = loadJSON(PROFILES_KEY, []);
+  if (!Array.isArray(a)) return [];
+  return a.filter(validProfile);
+}
+function loadDnsOrig() {
+  var o = loadJSON(DNS_ORIG_KEY, null);
+  if (!Array.isArray(o) || !validDnsIp(o[0] || '')) return null;
+  return o;
+}
 function loadJSON(k, fb) {
   try {
     var v = localStorage.getItem(k);
@@ -1628,6 +1652,33 @@ function loadJSON(k, fb) {
 }
 function saveJSON(k, v) {
   try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+}
+function withLock(name, fn) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request) {
+      return navigator.locks.request(name, fn);
+    }
+  } catch (e) {}
+  try { return Promise.resolve(fn()); } catch (e) { return Promise.reject(e); }
+}
+function bindStorageSync() {
+  try {
+    window.addEventListener('storage', function (e) {
+      if (!e || !e.key) return;
+      try {
+        if (e.key === THEME_KEY) {
+          applyThemePref(themePref());
+          var b = document.getElementById('btn-theme');
+          if (b) b.innerHTML = themeLabel();
+        } else if (e.key === LABELS_KEY) {
+          var dl = document.getElementById('dev-list');
+          if (dl) dl.innerHTML = deviceRowsHtml();
+        } else if (e.key === PROFILES_KEY) {
+          if (S.tab === 'network') { snapTab(S.tab); render(); restoreTab(S.tab); }
+        }
+      } catch (err) {}
+    });
+  } catch (e) {}
 }
 async function setDns(dns1, dns2) {
   var token = '';
@@ -2068,7 +2119,7 @@ var S = {
 var saving = false, booting = false, reloadTimer = null, availTimer = null;
 var drafts = {};
 function draftKey(t) { return (S.sub[t] && SUBS[t]) ? t + ':' + S.sub[t] : t; }
-var SNAP_IDS = ['dhcp-mac', 'dhcp-ip', 'dmz-ip', 'dhcp-enable', 'wa-2G-autoch', 'wa-5G-autoch', 'dns1', 'dns2', 'dhcp-gw', 'dhcp-mask', 'dhcp-start', 'dhcp-end', 'dhcp-lease', 'host-ip', 'host-name', 'pm-desc', 'pm-client', 'pm-inport', 'pm-export', 'parental-mac', 'parental-desc', 'ddns-user', 'ddns-pass', 'ddns-domain', 'ddns-host', 'profile-name', 'pm-proto', 'fw-level', 'wa-2G-channel', 'wa-2G-ht20', 'wa-2G-power', 'wa-2G-std', 'wa-2G-regdom', 'wa-5G-channel', 'wa-5G-ht20', 'wa-5G-power', 'wa-5G-std', 'wa-5G-regdom', 'parental-tpl', 'ddns-provider', 'sntp-enable', 'sntp-ntp1', 'sntp-ntp2', 'sntp-ntp1-sel', 'sntp-ntp2-sel', 'sntp-ntp3', 'sntp-ntp4', 'sntp-wan', 'ddns-wan', 'arp-enable', 'arp-wan', 'arp-interval', 'arp-repeat', 'cfg-crack-words', 'cfg-crack-def'];
+var SNAP_IDS = ['dhcp-mac', 'dhcp-ip', 'dmz-ip', 'dhcp-enable', 'wa-2G-autoch', 'wa-5G-autoch', 'dns1', 'dns2', 'dhcp-gw', 'dhcp-mask', 'dhcp-start', 'dhcp-end', 'dhcp-lease', 'host-ip', 'host-name', 'pm-desc', 'pm-client', 'pm-inport', 'pm-export', 'parental-mac', 'parental-desc', 'ddns-user', 'ddns-domain', 'ddns-host', 'profile-name', 'pm-proto', 'fw-level', 'wa-2G-channel', 'wa-2G-ht20', 'wa-2G-power', 'wa-2G-std', 'wa-2G-regdom', 'wa-5G-channel', 'wa-5G-ht20', 'wa-5G-power', 'wa-5G-std', 'wa-5G-regdom', 'parental-tpl', 'ddns-provider', 'sntp-enable', 'sntp-ntp1', 'sntp-ntp2', 'sntp-ntp1-sel', 'sntp-ntp2-sel', 'sntp-ntp3', 'sntp-ntp4', 'sntp-wan', 'ddns-wan', 'arp-enable', 'arp-wan', 'arp-interval', 'arp-repeat', 'cfg-crack-words', 'cfg-crack-def'];
 
 function snapTab(t) {
   var d = { qRaw: S.qRaw };
@@ -2088,6 +2139,9 @@ function snapTab(t) {
   var got = Object.keys(d).length > 2 || d.qRaw;
   if (!got && drafts[k]) return;
   drafts[k] = d;
+}
+function dropDraft(t) {
+  try { delete drafts[draftKey(t)]; } catch (e) {}
 }
 function restoreTab(t) {
   var k = draftKey(t);
@@ -2173,13 +2227,30 @@ function onDevLabelEdit(btn) {
   var inp = cell.firstChild, done = false;
   function finish(saveIt) {
     if (done) return; done = true;
-    if (saveIt) {
-      var m = devLabels(), v = inp.value.trim(), key = (mac || '').toUpperCase();
+    function doneRender() {
+      var dl = document.getElementById('dev-list');
+      if (dl) dl.innerHTML = deviceRowsHtml();
+    }
+    if (!saveIt) { doneRender(); return; }
+    var v = inp.value.trim(), key = (mac || '').toUpperCase();
+    withLock('hgconsole-labels', function () {
+      var m = devLabels();
       if (v) m[key] = v.slice(0, 40); else delete m[key];
       saveJSON(LABELS_KEY, m);
-    }
-    var dl = document.getElementById('dev-list');
-    if (dl) dl.innerHTML = deviceRowsHtml();
+      var back = devLabels();
+      return v ? (back[key] === v.slice(0, 40)) : !(key in back);
+    }).then(function (ok) {
+      doneRender();
+      var lm = document.getElementById('label-msg');
+      if (lm) {
+        if (ok) { lm.className = 'msg'; lm.textContent = ''; }
+        else { lm.className = 'msg err'; lm.textContent = 'Save failed. Storage is full or blocked.'; }
+      }
+    }, function () {
+      doneRender();
+      var lm2 = document.getElementById('label-msg');
+      if (lm2) { lm2.className = 'msg err'; lm2.textContent = 'Save failed. Storage is full or blocked.'; }
+    });
   }
   inp.focus();
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } });
@@ -2194,7 +2265,7 @@ function tabOverview() {
       return '<button class="chip" data-filter="' + v[0] + '" aria-pressed="' + (S.filter === v[0]) + '">' + v[1] + '</button>';
     }).join('') +
     '<input class="search" id="q" type="text" placeholder="Find name, IP, MAC" value="' + esc(S.qRaw || S.q) + '" aria-label="Find device"></div>' +
-    '<div id="dev-list">' + deviceRowsHtml() + '</div></div>' + availSectionHtml();
+    '<div id="dev-list">' + deviceRowsHtml() + '</div><div class="msg" id="label-msg"></div></div>' + availSectionHtml();
 }
 var QR_EXP = new Array(512), QR_LOG = new Array(256);
 (function () {
@@ -2425,7 +2496,7 @@ function tabDiagnostics() {
     (hasBad
       ? '<div class="panel"><div class="state" style="text-align:left"><p class="t">Need a technician?</p><p>Include the WAN status and optical RX above when you report to your ISP. Use Report for ISP in Help > About.</p></div></div>'
       : '') + self +
-    '<h2 class="sec"><span class="n">c</span> Speed test</h2><div class="panel">' +
+    '<h2 class="sec"><span class="n">c</span> Speed test</h2><div class="panel"><div id="srv-ver-note">' + srvVerNoteHtml() + '</div>' +
     '<div class="toolbar"><button class="btn primary" id="speed-run">Run speed test</button><button class="btn" id="tach-probe">Check console server</button></div><div class="msg" id="tach-msg"></div>' +
     '<p class="dim" style="font-size:12px">Measurement server: Cloudflare (speed.cloudflare.com). When the console server runs, the test measures from the PC instead.</p>' +
     '<div class="gauge"><svg viewBox="0 0 200 120" width="220" height="132" aria-hidden="true"><path d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--line)" stroke-width="12" stroke-linecap="round"/><path id="gauge-arc" d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="251.2"/></svg><div class="gauge-num"><span id="gauge-val">0.0</span><small>Mbps</small></div></div>' +
@@ -2520,8 +2591,8 @@ function wanCard(w) {
 function tabNetwork() {
   var out = '';
   var d = S.dhcpSrvFull;
-  var orig = loadJSON(DNS_ORIG_KEY, null);
-  var profiles = loadJSON(PROFILES_KEY, []);
+  var orig = loadDnsOrig();
+  var profiles = loadProfiles();
   out += '<h2 class="sec"><span class="n">a</span> DNS and Adblock</h2><div class="panel">' +
     kvHtml([['DNS 1', d ? (d.dns1 || '-') : '-'], ['DNS 2', d ? (d.dns2 || '-') : '-'],
       ['ISP default', orig ? orig[0] + (orig[1] ? ', ' + orig[1] : '') : 'recording…']]) +
@@ -2532,7 +2603,8 @@ function tabNetwork() {
     '<div class="formline"><div class="field"><label for="dns1">Custom DNS 1</label><input type="text" id="dns1" value="' + esc(d ? d.dns1 : '') + '" placeholder="94.140.14.14"></div>' +
     '<div class="field"><label for="dns2">Custom DNS 2</label><input type="text" id="dns2" value="' + esc(d ? d.dns2 : '') + '" placeholder="94.140.15.15"></div>' +
     '<button class="btn primary" id="dns-custom">Use custom</button>' +
-    '<button class="btn" id="dns-restore">Restore ISP default</button></div>' +
+    '<button class="btn" id="dns-restore">Restore ISP default</button>' +
+    (orig ? '<button type="button" class="linkbtn" id="dns-orig-reset" title="Forget the recorded ISP default">reset</button>' : '') + '</div>' +
     '<p class="dim" style="font-size:13px">One click applies instantly. Devices need to renew DHCP (toggle WiFi). The ISP default is recorded automatically on first open.</p>' +
     '<div class="msg" id="dns-msg"></div></div>';
   out += '<h2 class="sec"><span class="n">b</span> DHCP server</h2><div class="panel">' +
@@ -2919,14 +2991,48 @@ function roleLabel() {
   return S.role.user;
 }
 async function loadRole() {
+  var myGen = S.tabGen || 0;
   try {
     var r = parseRole(await apiText('index.asp'));
-    if (r && (!S.role || S.role.user !== r.user)) { S.role = r; S.telnetPw = ''; snapTab(S.tab); render(); restoreTab(S.tab); }
-    else if (r) S.role = r;
-  } catch (e) {}
+    if (r && (!S.role || S.role.user !== r.user)) {
+      S.role = r; S.telnetPw = '';
+      if (S.tabGen !== myGen && S.tabGen) return;
+      snapTab(S.tab); render(); restoreTab(S.tab);
+    } else if (r) {
+      S.role = r;
+    }
+  } catch (e) { if (e && e.expired) return boot(true); }
 }
 function serverBase() {
   return 'http://127.0.0.1:18745';
+}
+function srvVerNoteHtml() {
+  if (!S.serverVerBad) return '';
+  return '<div class="msg err">Server version ' + esc(S.serverVerBad) + ' does not match console ' + esc(CONSOLE_VER) + '. Restart run.cmd.</div>';
+}
+async function checkServerVer() {
+  if (typeof location !== 'undefined' && location.protocol === 'https:') return;
+  if (offlineNow()) return;
+  try {
+    var r = await fetchT(serverBase() + '/', { cache: 'no-store' }, 5000);
+    if (!r.ok) return;
+    var j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    if (!j || j.ok !== true) return;
+    if (j.version && j.version !== CONSOLE_VER) {
+      S.serverVerBad = j.version;
+      var n1 = document.getElementById('srv-ver-note');
+      if (n1) n1.innerHTML = srvVerNoteHtml();
+      var n2 = document.getElementById('srv-ver-note-super');
+      if (n2) n2.innerHTML = srvVerNoteHtml();
+    } else {
+      S.serverVerBad = null;
+      var c1 = document.getElementById('srv-ver-note');
+      if (c1) c1.innerHTML = '';
+      var c2 = document.getElementById('srv-ver-note-super');
+      if (c2) c2.innerHTML = '';
+    }
+  } catch (e) {}
 }
 function isNewerVer(tag, cur) {
   var a = String(tag).split('.'), b = String(cur).split('.');
@@ -2943,6 +3049,7 @@ async function checkRelease() {
   if (relCache !== null) { if (relCache) box.innerHTML = relCache; return; }
   try {
     var res = await fetchT('https://api.github.com/repos/rizukidesz/huawei-hg8245h5-extension/releases/latest', { cache: 'no-store' }, 8000);
+    if (!res.ok) return;
     var j = await res.json();
     var tag = j && typeof j.tag_name === 'string' ? j.tag_name.replace(/^v/, '') : '';
     if (tag && isNewerVer(tag, CONSOLE_VER)) {
@@ -2973,11 +3080,16 @@ async function onWapRun(cmd) {
   var msg = document.getElementById('wap-msg'), out = document.getElementById('wap-out');
   if (!msg || !out) return;
   if (!S.telnetPw) { msg.className = 'msg err'; msg.textContent = 'Enter the root password first.'; return; }
+  if (S.wapBusy) { msg.className = 'msg'; msg.textContent = 'Already running…'; return; }
+  S.wapBusy = true;
+  var runBtn = document.getElementById('wap-run');
+  if (runBtn) runBtn.disabled = true;
   msg.className = 'msg'; msg.textContent = 'Running ' + cmd + '…'; out.style.display = 'none';
   var cp0 = document.getElementById('wap-copy'); if (cp0) cp0.style.display = 'none';
   try {
     var r = await telnetRun(cmd);
     msg = document.getElementById('wap-msg') || msg; out = document.getElementById('wap-out') || out;
+    if (!msg.isConnected || !out.isConnected) return;
     if (r.ok) {
       out.textContent = r.output || '(empty)';
       out.style.display = '';
@@ -2985,15 +3097,29 @@ async function onWapRun(cmd) {
       var outLen = (r.output || '').length;
       msg.className = 'msg ok'; msg.textContent = 'OK (' + outLen + ' byte' + (outLen === 1 ? '' : 's') + ').';
     } else { msg.className = 'msg err'; msg.textContent = r.error || 'Failed.'; }
-  } catch (e) { msg = document.getElementById('wap-msg') || msg; msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e); }
+  } catch (e) {
+    msg = document.getElementById('wap-msg') || msg;
+    if (!msg.isConnected) return;
+    msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e);
+  } finally {
+    S.wapBusy = false;
+    var rb = document.getElementById('wap-run');
+    if (rb) rb.disabled = false;
+  }
 }
 async function onSigLoad() {
   var msg = document.getElementById('sig-msg'), out = document.getElementById('sig-out');
   if (!msg || !out) return;
   if (!S.telnetPw) { msg.className = 'msg err'; msg.textContent = 'Enter the root password in the WAP CLI section first.'; return; }
+  if (S.wapBusy) { msg.className = 'msg'; msg.textContent = 'Already running…'; return; }
+  S.wapBusy = true;
+  var sigBtn = document.getElementById('sig-load');
+  if (sigBtn) sigBtn.disabled = true;
   msg.className = 'msg'; msg.textContent = 'Reading signal via Telnet…'; out.innerHTML = '';
   try {
     var r = await telnetRun('display wlan stainfo');
+    msg = document.getElementById('sig-msg') || msg; out = document.getElementById('sig-out') || out;
+    if (!msg.isConnected || !out.isConnected) return;
     if (!r.ok) { msg.className = 'msg err'; msg.textContent = r.error || 'Failed.'; return; }
     var rows = parseStainfo(r.output);
     if (!rows.length) { msg.className = 'msg err'; msg.textContent = 'No STA data read. Try again.'; return; }
@@ -3002,7 +3128,15 @@ async function onSigLoad() {
         return '<tr><td data-h="MAC" class="mono">' + esc(s.mac) + '</td><td data-h="SSID">' + esc(s.ssid) + '</td><td data-h="Band" class="mono">' + esc(s.band) + '</td><td data-h="RSSI" class="mono">' + esc(s.rssi) + '</td><td data-h="Quality" class="mono">' + esc(s.quality) + '</td><td data-h="Tx" class="mono">' + esc(s.tx) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     msg.className = 'msg ok'; msg.textContent = rows.length + ' devices found, strongest first.';
-  } catch (e) { msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e); }
+  } catch (e) {
+    msg = document.getElementById('sig-msg') || msg;
+    if (!msg.isConnected) return;
+    msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e);
+  } finally {
+    S.wapBusy = false;
+    var sb = document.getElementById('sig-load');
+    if (sb) sb.disabled = false;
+  }
 }
 function tabSuper() {
   var rl = S.role ? esc(S.role.user) + ' · ' + (S.role.type === '0' ? 'Super-admin' : (S.role.type === '1' ? 'Normal' : '?')) : 'Unknown';
@@ -3017,7 +3151,7 @@ function tabSuper() {
   var sig = '<h2 class="sec"><span class="n">b</span>WiFi signal</h2><div class="panel">' +
     '<p class="dim" style="margin-top:0">Per-device RSSI from Telnet (not available over the web).</p>' +
     '<div class="toolbar"><button class="btn primary" id="sig-load">Load signal</button></div><div class="msg" id="sig-msg"></div><div id="sig-out"></div></div>';
-  return cli + sig;
+  return '<div id="srv-ver-note-super">' + srvVerNoteHtml() + '</div>' + cli + sig;
 }
 function render() {
   var root = $('#hgconsole');
@@ -3232,6 +3366,7 @@ function bindTab(root) {
   on('cfg-crack-stop', 'click', onCrackStop);
   on('cfg-crack-hc', 'click', onHcCopyBtn);
   on('dns-restore', 'click', onDnsRestore);
+  on('dns-orig-reset', 'click', onDnsOrigReset);
   on('dhcp-srv-save', 'click', onDhcpSrvSave);
   on('host-add', 'click', onDnsHostAdd);
   on('pm-add', 'click', onPortAdd);
@@ -3342,6 +3477,7 @@ function switchSub(tabKey, key) {
   try { localStorage.setItem('hgconsole-sub', JSON.stringify(S.sub)); } catch (e) {}
   render();
   restoreTab(S.tab);
+  if ((tabKey === 'diagnostics' && key === 'speed') || tabKey === 'super') checkServerVer();
 }
 var REDUCED = false;
 try { REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
@@ -3385,23 +3521,34 @@ function switchTab(name) {
   if (keep) restoreTab(name);
   var nb = document.querySelector('#hgconsole [data-tab="' + name + '"]');
   if (nb && document.activeElement && document.activeElement.getAttribute('role') === 'tab') nb.focus();
+  if (name === 'super' || name === 'diagnostics') checkServerVer();
   if (!S.loaded[name]) loadTab(name);
 }
 async function loadTab(name) {
   if (S.tab !== name) { S.loaded[name] = false; return; }
+  S.tabGen = (S.tabGen || 0) + 1;
+  var myGen = S.tabGen;
+  function stale() { return S.tabGen !== myGen || S.tab !== name; }
   var live = function () { return document.getElementById('tab-body'); };
+  if (offlineNow()) {
+    var ob = live();
+    if (ob) ob.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>No network connection on this PC.</p><button class="btn primary" id="tab-retry">Try again</button></div></div>';
+    var or = document.getElementById('tab-retry');
+    if (or) or.addEventListener('click', function () { loadTab(name); });
+    return;
+  }
   var body = live();
   if (body) body.innerHTML = '<div class="panel"><div class="state"><p class="t">Loading…</p><p>Contacting ' + esc(ROUTER_HOST) + '</p></div></div>';
   try {
-    if (name === 'overview') { await loadDevices(); await loadWan(); await loadStaQuiet(); loadPubIp(); }
-    else if (name === 'wifi') { await loadRadios(); await loadWlanInfoOnly(); await loadStaQuiet(); }
-    else if (name === 'diagnostics') { await loadDevices(); await loadWan(); await loadSys(); await loadSelfTest(); }
-    else if (name === 'advanced') { await loadWan(); await loadAdvanced(); }
-    else if (name === 'network') { await loadWan(); await loadRadios(); await loadNetwork(); }
-    else if (name === 'system') { await loadSys(); await loadWan(); await loadProvVoipHome(); await loadStatusExtra(); await loadFwProbe(); }
-    else if (name === 'help') { await loadSupport(); }
-    else if (name === 'super') { if (!S.role) await loadRole(); }
-    if (S.tab !== name) return;
+    if (name === 'overview') { await loadDevices(); if (stale()) return; await loadWan(); if (stale()) return; await loadStaQuiet(); if (stale()) return; loadPubIp(); }
+    else if (name === 'wifi') { await loadRadios(); if (stale()) return; await loadWlanInfoOnly(); if (stale()) return; await loadStaQuiet(); if (stale()) return; }
+    else if (name === 'diagnostics') { await loadDevices(); if (stale()) return; await loadWan(); if (stale()) return; await loadSys(); if (stale()) return; await loadSelfTest(); if (stale()) return; }
+    else if (name === 'advanced') { await loadWan(); if (stale()) return; await loadAdvanced(); if (stale()) return; }
+    else if (name === 'network') { await loadWan(); if (stale()) return; await loadRadios(); if (stale()) return; await loadNetwork(); if (stale()) return; }
+    else if (name === 'system') { await loadSys(); if (stale()) return; await loadWan(); if (stale()) return; await loadProvVoipHome(); if (stale()) return; await loadStatusExtra(); if (stale()) return; await loadFwProbe(); if (stale()) return; }
+    else if (name === 'help') { await loadSupport(); if (stale()) return; }
+    else if (name === 'super') { if (!S.role) await loadRole(); if (stale()) return; }
+    if (stale()) return;
     S.loaded[name] = true;
     availTick(false);
     S.updated = now();
@@ -3409,9 +3556,9 @@ async function loadTab(name) {
     restoreTab(name);
   } catch (e) {
     if (e && e.expired) return boot(true);
-    if (S.tab !== name) return;
+    if (S.tabGen !== myGen || S.tab !== name) return;
     var b = live();
-    if (b) b.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>The router did not respond.</p><button class="btn primary" id="tab-retry">Try again</button></div></div>';
+    if (b) b.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>The router did not respond (' + esc(readErr(e)) + ').</p><button class="btn primary" id="tab-retry">Try again</button></div></div>';
     var r = document.getElementById('tab-retry');
     if (r) r.addEventListener('click', function () { loadTab(name); });
   }
@@ -3444,6 +3591,7 @@ async function startPbc(r) {
   return parseErrCode(text);
 }
 async function onPbc(i, btn) {
+  var myTab = S.tab;
   var r = S.radios[i];
   if (!r) return;
   if (!confirm('Start WPS PBC on ' + r.ssid + '? Pairing window about 2 minutes.')) return;
@@ -3453,22 +3601,26 @@ async function onPbc(i, btn) {
   msg.className = 'msg'; msg.textContent = 'Sending…';
   try {
     var err = await startPbc(r);
+    if (S.tab !== myTab) return;
     msg = document.getElementById('msg' + i) || msg;
     if (err === '0x0') msg.className = 'msg ok', msg.textContent = 'PBC active for about 2 minutes. Pair from the device now.';
     else if (err === '0x1') msg.className = 'msg err', msg.textContent = 'Rejected by the router (permissions or WPS off). Check WPS on this radio or try another account.';
     else if (err) msg.className = 'msg err', msg.textContent = 'Failed (' + err + '). Try again.';
     else msg.className = 'msg err', msg.textContent = 'Unknown response. Try pairing for 2 minutes; if it fails, WPS is off on this radio.';
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; var lb0 = document.querySelector('#hgconsole [data-pbc="' + i + '"]'); if (lb0) lb0.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     msg = document.getElementById('msg' + i) || msg;
     msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check it and try again.';
   }
   var lb = document.querySelector('#hgconsole [data-pbc="' + i + '"]');
   if (lb) lb.disabled = false;
+  if (btn) btn.disabled = false;
 }
 async function onSaveWifi(i, btn) {
   if (saving) return;
   saving = true;
+  var myTab = S.tab;
   var r = S.radios[i];
   var msg = $('#msg' + i);
   if (!r || !msg) { saving = false; return; }
@@ -3505,10 +3657,13 @@ async function onSaveWifi(i, btn) {
   msg.className = 'msg'; msg.textContent = 'Saving…';
   try {
     var res = await saveWifi(r, vals, true);
+    if (S.tab !== myTab) { saving = false; return; }
     if (!res.ok && withCoverFailed(res)) res = await saveWifi(r, vals, false);
+    if (S.tab !== myTab) { saving = false; return; }
     msg = document.getElementById('msg' + i) || msg;
     if (res.ok) {
       var vc = await verifyRead(WLAN_PAGE, 'stWlan', parseWlan).catch(rethrowExpired);
+      if (S.tab !== myTab) { saving = false; return; }
       var vr = vc ? vc.filter(function (x) { return x.domain === r.domain; })[0] : null;
       msg = document.getElementById('msg' + i) || msg;
       if (vr) {
@@ -3566,6 +3721,7 @@ async function verifyRead(page, hasMarker, parse, opts) {
   throw new Error('verify-unreadable');
 }
 async function onDelMac(domain, btn) {
+  var myTab = S.tab;
   if (S.mac.whitelist) {
     var m0 = document.getElementById('mac-msg');
     if (m0) { m0.className = 'msg err'; m0.textContent = 'Whitelist mode: delete via the stock UI to avoid wrong blocks.'; }
@@ -3576,12 +3732,14 @@ async function onDelMac(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delMacFilter(domain);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(MAC_PAGE, 'stMacFilter', parseMacFilter, { expectEmpty: true }).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.list.some(function (e) { return e.domain === domain; });
     S.mac = check;
-    snapTab(S.tab);
+    dropDraft(S.tab);
     render();
     var m2 = document.getElementById('mac-msg');
     if (m2) {
@@ -3589,14 +3747,17 @@ async function onDelMac(domain, btn) {
       m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there. Reload.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('mac-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
 }
 async function onAddDhcp() {
+  var myTab = S.tab;
   var macEl = document.getElementById('dhcp-mac'), ipEl = document.getElementById('dhcp-ip');
   var msg = document.getElementById('dhcp-msg');
   var mac = (macEl.value || '').trim().replace(/-/g, ':').toUpperCase(), ip = (ipEl.value || '').trim();
@@ -3607,14 +3768,18 @@ async function onAddDhcp() {
     msg.className = 'msg err'; msg.textContent = 'MAC or IP already listed.'; return;
   }
   msg.className = 'msg'; msg.textContent = 'Adding…';
+  var addBtn = document.getElementById('dhcp-add');
+  if (addBtn) addBtn.disabled = true;
   try {
     var res = await addDhcpStatic(mac, ip);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DHCPSTATIC_PAGE, 'stDhcp', parseDhcpStatic).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) { return e.mac === mac && e.ip === ip; });
     S.dhcpStatic = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m2 = document.getElementById('dhcp-msg');
@@ -3623,22 +3788,29 @@ async function onAddDhcp() {
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { var ab0 = document.getElementById('dhcp-add'); if (ab0) ab0.disabled = false; if (addBtn) addBtn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('dhcp-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    var ab1 = document.getElementById('dhcp-add');
+    if (ab1) ab1.disabled = false;
+    if (addBtn) addBtn.disabled = false;
   }
 }
 async function onDelDhcp(domain, btn) {
+  var myTab = S.tab;
   if (!confirm('Delete this DHCP reservation?')) return;
   btn.disabled = true;
   try {
     var res = await delDhcpStatic(domain);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DHCPSTATIC_PAGE, 'stDhcp', parseDhcpStatic, { expectEmpty: true }).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.dhcpStatic = check;
-    snapTab(S.tab);
+    if (gone) dropDraft(S.tab); else snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m2 = document.getElementById('dhcp-msg');
@@ -3647,14 +3819,17 @@ async function onDelDhcp(domain, btn) {
       m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('dhcp-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
 }
 async function onSetDmz(enable) {
+  var myTab = S.tab;
   var ipEl = document.getElementById('dmz-ip'), msg = document.getElementById('dmz-msg');
   var ip = (ipEl.value || '').trim();
   if (enable) {
@@ -3671,25 +3846,35 @@ async function onSetDmz(enable) {
   if (enable && !confirm('Turn on DMZ to ' + ip + '? Every port opens to that host.')) return;
   if (!enable && !confirm('Turn off DMZ?')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
+  var dmzSet = document.getElementById('dmz-set'), dmzOff = document.getElementById('dmz-off');
+  if (dmzSet) dmzSet.disabled = true;
+  if (dmzOff) dmzOff.disabled = true;
   try {
     var res = await setDmz(xNode, ip, !!existing, enable);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DMZ_PAGE, 'stDMZInfo', parseDmz).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     S.dmz = check;
     var cur = check.filter(function (e) { return e.domain === xNode; })[0] || null;
     var seen = enable ? (cur && cur.enabled && cur.ip === ip) : (!cur || !cur.enabled);
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('dmz-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? (enable ? 'DMZ on and verified.' : 'DMZ off and verified.') : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { var ds0 = document.getElementById('dmz-set'), do0 = document.getElementById('dmz-off'); if (ds0) ds0.disabled = false; if (do0) do0.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('dmz-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    var ds1 = document.getElementById('dmz-set'), do1 = document.getElementById('dmz-off');
+    if (ds1) ds1.disabled = false;
+    if (do1) do1.disabled = false;
   }
 }
 function ntpFieldHtml(n, cur) {
@@ -3732,6 +3917,7 @@ async function runArpPing(v) {
   });
 }
 async function onArpRun() {
+  var myTab = S.tab;
   var msg = document.getElementById('arp-msg');
   var interval = (document.getElementById('arp-interval').value || '').trim();
   var repeat = (document.getElementById('arp-repeat').value || '').trim();
@@ -3740,26 +3926,35 @@ async function onArpRun() {
   if (!/^\d+$/.test(interval) || !/^\d+$/.test(repeat)) { msg.className = 'msg err'; msg.textContent = 'Interval and repeat must be numbers.'; return; }
   if (!wan) { msg.className = 'msg err'; msg.textContent = 'Select a WAN.'; return; }
   msg.className = 'msg'; msg.textContent = 'Running…';
+  var arpBtn = document.getElementById('arp-run');
+  if (arpBtn) arpBtn.disabled = true;
   try {
     var res = await runArpPing({ enable: wantEnable, wan: wan, interval: interval, repeat: repeat });
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(ARPPING_PAGE, 'ArpPingItem', parseArpPing).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) {
       return e.interval === interval && e.repeat === repeat && String(e.wan || e.iface || '') === String(wan) && !!e.enabled === !!wantEnable;
     });
     S.arp = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('arp-msg');
     if (m2) { m2.className = seen ? 'msg ok' : 'msg err'; m2.textContent = seen ? 'Running and verified.' : 'Sent but not visible yet. Reload.'; }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { var ar0 = document.getElementById('arp-run'); if (ar0) ar0.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('arp-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    var ar1 = document.getElementById('arp-run');
+    if (ar1) ar1.disabled = false;
   }
 }
 async function onSntpSave() {
+  var myTab = S.tab;
   var msg = document.getElementById('sntp-msg');
   function val(id) { return (document.getElementById(id).value || '').trim(); }
   var v = {
@@ -3771,32 +3966,45 @@ async function onSntpSave() {
   if (!v.wan) { msg.className = 'msg err'; msg.textContent = 'Select a WAN for SNTP.'; return; }
   if (!confirm('Save SNTP? A wrong clock corrupts log timestamps and DHCP.')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
+  var sntpBtn = document.getElementById('sntp-save');
+  if (sntpBtn) sntpBtn.disabled = true;
   try {
     var res = await setSntp(v, false);
+    if (S.tab !== myTab) return;
     if (!res.ok && (res.code === 'unknown' || String(res.code).indexOf('http-') === 0)) res = await setSntp(v, true);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(SNTP_PAGE, 'stTimeInfo', parseSntp).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = (check.enabled === v.enable) && check.ntp1 === v.ntp1 && check.ntp2 === v.ntp2 && (check.ntp3 || '') === v.ntp3 && (check.ntp4 || '') === v.ntp4 && check.wan === v.wan;
     S.sntp = check;
-    snapTab(S.tab); render(); restoreTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
+    render(); restoreTab(S.tab);
     var m2 = document.getElementById('sntp-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { var sn0 = document.getElementById('sntp-save'); if (sn0) sn0.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('sntp-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    var sn1 = document.getElementById('sntp-save');
+    if (sn1) sn1.disabled = false;
   }
 }
 async function onVoipRestart() {
+  var myTab = S.tab;
   if (!confirm('Restart the VoIP function? Active calls will drop.')) return;
   var msg = document.getElementById('voip-msg');
   msg.className = 'msg'; msg.textContent = 'Sending command…';
+  var voipBtn = document.getElementById('voip-restart');
+  if (voipBtn) voipBtn.disabled = true;
   try {
     var res = await restartVoip();
+    if (S.tab !== myTab) return;
     msg = document.getElementById('voip-msg') || msg;
     if (res.ok) {
       msg.className = 'msg ok'; msg.textContent = 'Command sent. Wait about a minute, then reload.';
@@ -3806,10 +4014,16 @@ async function onVoipRestart() {
       msg.className = 'msg err'; msg.textContent = 'Failed (' + res.code + '). Try again.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { var vo0 = document.getElementById('voip-restart'); if (vo0) vo0.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     msg = document.getElementById('voip-msg') || msg;
     msg.className = 'msg err'; msg.textContent = 'Connection to the router failed.';
+    var vo1 = document.getElementById('voip-restart');
+    if (vo1) vo1.disabled = false;
+    return;
   }
+  var vo2 = document.getElementById('voip-restart');
+  if (vo2) vo2.disabled = false;
 }
 function copyText(t, msgEl, okMsg) {
   function done(ok) {
@@ -3868,7 +4082,7 @@ async function onDebugLog() {
     msg.className = 'msg ok'; msg.textContent = 'debuglog.txt downloaded.';
   } catch (e) {
     if (e && e.expired) return boot(true);
-    msg.className = 'msg err'; msg.textContent = 'Download failed. Try again.';
+    msg.className = 'msg err'; msg.textContent = 'Download failed (' + readErr(e) + '). Try again.';
   }
 }
 var AVAIL_KEY = 'hgconsole-avail';
@@ -3876,13 +4090,14 @@ var NOTIF_KEY = 'hgconsole-notif', lastWanStatus = null;
 function availLoad() {
   try {
     var a = JSON.parse(localStorage.getItem(AVAIL_KEY) || '[]');
-    if (Array.isArray(a)) S.avail = a.slice(0, 50);
+    if (Array.isArray(a)) S.avail = a.filter(function (e) { return e && typeof e === 'object'; }).slice(0, 50);
   } catch (e) { S.avail = []; }
 }
 function availTick(force) {
   try {
     var log = JSON.parse(localStorage.getItem(AVAIL_KEY) || '[]');
     if (!Array.isArray(log)) log = [];
+    else log = log.filter(function (e) { return e && typeof e === 'object'; });
     var last = log[0], nowMs = Date.now();
     if (!force && last && nowMs - last.t < 5 * 60 * 1000) return;
     var w = inet() || S.wan[0];
@@ -4059,6 +4274,7 @@ function histLoad() {
 }
 function histSave(r) {
   if (r.down == null && r.up == null && r.net == null) return;
+  histLoad();
   S.speedHist.unshift({ at: r.at, down: r.down == null ? null : +r.down.toFixed(1), up: r.up == null ? null : +r.up.toFixed(1), net: r.net == null ? null : Math.round(r.net) });
   S.speedHist = S.speedHist.slice(0, 20);
   try { localStorage.setItem(HIST_KEY, JSON.stringify(S.speedHist)); } catch (e) {}
@@ -4088,7 +4304,7 @@ async function onLogAnalyze() {
     if (msg) { msg.className = 'msg ok'; msg.textContent = 'Analysis done.'; }
   } catch (e) {
     if (e && e.expired) return boot(true);
-    if (msg) { msg.className = 'msg err'; msg.textContent = 'Load failed. Try again.'; }
+    if (msg) { msg.className = 'msg err'; msg.textContent = 'Load failed (' + readErr(e) + '). Try again.'; }
   }
 }
 function logAnalyzeHtml(text) {
@@ -4143,7 +4359,7 @@ async function onDebugView() {
     dbgRender();
   } catch (e) {
     if (e && e.expired) return boot(true);
-    msg.className = 'msg err'; msg.textContent = 'Load failed. Try again.';
+    msg.className = 'msg err'; msg.textContent = 'Load failed (' + readErr(e) + '). Try again.';
   }
 }
 function dbgRender() {
@@ -4290,7 +4506,7 @@ async function onLabRun() {
           if (msg) { msg.className = 'msg err'; msg.textContent = 'Session expired mid-scan. Sign in again and retry.'; }
           return boot(true);
         }
-        S.lab.push({ path: LAB_PATHS[i], st: 'error', label: 'failed', bytes: 0, info: '', sample: '' });
+        S.lab.push({ path: LAB_PATHS[i], st: 'error', label: 'failed', bytes: 0, info: readErr(e), sample: '' });
       }
       var live = document.getElementById('lab-rows');
       if (live) { live.innerHTML = labRowsHtml(); bindLabPrev(live); }
@@ -4325,6 +4541,7 @@ async function onStaQuery() {
     S.staAt = now();
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('sta-msg');
     if (m2) {
       m2.className = list.length ? 'msg ok' : 'msg err';
@@ -4333,7 +4550,7 @@ async function onStaQuery() {
   } catch (e) {
     if (e && e.expired) return boot(true);
     var m3 = document.getElementById('sta-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Query failed. Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = 'Query failed (' + readErr(e) + '). Try again.'; }
   }
 }
 async function onNapQuery() {
@@ -4355,6 +4572,7 @@ async function onNapQuery() {
     S.napAt = now();
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('nap-msg');
     if (m2) {
       m2.className = list.length ? 'msg ok' : 'msg err';
@@ -4363,7 +4581,7 @@ async function onNapQuery() {
   } catch (e) {
     if (e && e.expired) return boot(true);
     var m3 = document.getElementById('nap-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Scan failed. Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = 'Scan failed (' + readErr(e) + '). Try again.'; }
   }
 }
 async function onStaLog() {
@@ -4374,7 +4592,7 @@ async function onStaLog() {
     msg.className = 'msg ok'; msg.textContent = 'staevent.log downloaded.';
   } catch (e) {
     if (e && e.expired) return boot(true);
-    msg.className = 'msg err'; msg.textContent = 'Download failed. Try again.';
+    msg.className = 'msg err'; msg.textContent = 'Download failed (' + readErr(e) + '). Try again.';
   }
 }
 async function onTopoQuery() {
@@ -4386,6 +4604,7 @@ async function onTopoQuery() {
     S.topo = list;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('topo-msg');
     if (m2) {
       m2.className = list.length ? 'msg ok' : 'msg';
@@ -4394,32 +4613,42 @@ async function onTopoQuery() {
   } catch (e) {
     if (e && e.expired) return boot(true);
     var m3 = document.getElementById('topo-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Load failed. Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = 'Load failed (' + readErr(e) + '). Try again.'; }
   }
 }
 async function doSetDns(dns1, dns2) {
+  var myTab = S.tab;
   var msg = document.getElementById('dns-msg');
   if (!validDnsIp(dns1) || (dns2 && !validDnsIp(dns2))) {
     msg.className = 'msg err'; msg.textContent = 'Invalid DNS format.'; return;
   }
   msg.className = 'msg'; msg.textContent = 'Saving…';
+  var dnsBtns = [];
+  ['dns-custom', 'dns-restore'].forEach(function (id) { var b = document.getElementById(id); if (b) { b.disabled = true; dnsBtns.push(b); } });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-dnspreset]'), function (b) { b.disabled = true; dnsBtns.push(b); });
+  function dnsEnable() { dnsBtns.forEach(function (b) { if (b.isConnected) b.disabled = false; }); ['dns-custom', 'dns-restore'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = false; }); Array.prototype.forEach.call(document.querySelectorAll('[data-dnspreset]'), function (b) { b.disabled = false; }); }
   try {
     var res = await setDns(dns1, dns2);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.dns1 === dns1 && (check.dns2 || '') === (dns2 || '');
     S.dhcpSrvFull = check; S.dns = [check.dns1, check.dns2];
-    snapTab(S.tab); render(); restoreTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
+    render(); restoreTab(S.tab);
     var m2 = document.getElementById('dns-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'DNS active. Renew DHCP on the device (toggle WiFi).' : 'Router replied OK but not visible yet. Reload.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { dnsEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('dns-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    dnsEnable();
   }
 }
 async function onDnsPreset(i) {
@@ -4432,14 +4661,23 @@ async function onDnsCustom() {
 }
 async function onDnsRestore() {
   var msg = document.getElementById('dns-msg');
-  var orig = loadJSON(DNS_ORIG_KEY, null);
-  if (!orig || !orig[0]) {
+  var orig = loadDnsOrig();
+  if (!orig) {
     msg.className = 'msg err'; msg.textContent = 'No ISP default recorded yet. It saves automatically when this tab opens with original DNS.';
     return;
   }
   await doSetDns(orig[0], orig[1] || '');
 }
+function onDnsOrigReset() {
+  try { localStorage.removeItem(DNS_ORIG_KEY); } catch (e) {}
+  snapTab(S.tab);
+  render();
+  restoreTab(S.tab);
+  var m = document.getElementById('dns-msg');
+  if (m) { m.className = 'msg ok'; m.textContent = 'ISP default forgotten. It records again on next open.'; }
+}
 async function onDhcpSrvSave() {
+  var myTab = S.tab;
   var msg = document.getElementById('dhcpsrv-msg');
   function val(id) { return (document.getElementById(id).value || '').trim(); }
   var v = {
@@ -4454,38 +4692,48 @@ async function onDhcpSrvSave() {
   if (!/^\d+$/.test(v.lease) || +v.lease < 60 || +v.lease > 9999999) {
     msg.className = 'msg err'; msg.textContent = 'Lease must be 60 to 9999999 seconds.'; return;
   }
+  var srvBtn = document.getElementById('dhcp-srv-save');
+  if (srvBtn) srvBtn.disabled = true;
+  function srvEnable() { var b = document.getElementById('dhcp-srv-save'); if (b) b.disabled = false; if (srvBtn) srvBtn.disabled = false; }
   var freshDhcp = null;
   try {
     freshDhcp = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { srvEnable(); return boot(true); }
     freshDhcp = null;
   }
-  if (!freshDhcp) { msg.className = 'msg err'; msg.textContent = 'Could not read the current DHCP config. Reload and try again.'; return; }
+  if (S.tab !== myTab) return;
+  if (!freshDhcp) { msg.className = 'msg err'; msg.textContent = 'Could not read the current DHCP config. Reload and try again.'; srvEnable(); return; }
   S.dhcpSrvFull = freshDhcp;
   v.dns1 = freshDhcp.dns1; v.dns2 = freshDhcp.dns2;
-  if (!confirm('Save DHCP config? A wrong gateway or range makes clients lose their IP.')) return;
+  if (!confirm('Save DHCP config? A wrong gateway or range makes clients lose their IP.')) { srvEnable(); return; }
   msg.className = 'msg'; msg.textContent = 'Saving…';
   try {
     var res = await setDhcpSrv(v);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.start === v.start && check.end === v.end && check.gw === v.gw && check.mask === v.mask && String(check.enabled || '') === (v.enable ? '1' : '0') && String(check.lease || '') === String(v.lease) && String(check.dns1 || '') === String(v.dns1) && String(check.dns2 || '') === String(v.dns2);
     S.dhcpSrvFull = check;
-    snapTab(S.tab); render(); restoreTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
+    render(); restoreTab(S.tab);
     var m2 = document.getElementById('dhcpsrv-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { srvEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('dhcpsrv-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    srvEnable();
   }
 }
 async function onDnsHostAdd() {
+  var myTab = S.tab;
   var ipEl = document.getElementById('host-ip'), nmEl = document.getElementById('host-name');
   var msg = document.getElementById('host-msg');
   var ip = (ipEl.value || '').trim(), name = (nmEl.value || '').trim().toLowerCase();
@@ -4493,48 +4741,63 @@ async function onDnsHostAdd() {
   if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) { msg.className = 'msg err'; msg.textContent = 'Invalid domain format.'; return; }
   if (S.dnsHosts.length >= 20) { msg.className = 'msg err'; msg.textContent = 'List is full (max 20 entries).'; return; }
   msg.className = 'msg'; msg.textContent = 'Adding…';
+  var hostBtn = document.getElementById('host-add');
+  if (hostBtn) hostBtn.disabled = true;
+  function hostEnable() { var b = document.getElementById('host-add'); if (b) b.disabled = false; if (hostBtn) hostBtn.disabled = false; }
   try {
     var res = await addDnsHost(ip, name, DNSHOSTS_PAGE);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code === 'http-404') res = await addDnsHost(ip, name, DNSHOSTS_ALT_PAGE);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DNSHOSTS_LIST_PAGE, 'DnsHostsItemClass', parseDnsHosts).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) { return e.name === name && e.ip === ip; });
     S.dnsHosts = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('host-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { hostEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('host-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    hostEnable();
   }
 }
 async function onDnsHostDel(domain, btn) {
+  var myTab = S.tab;
   if (!confirm('Delete this static DNS entry?')) return;
   btn.disabled = true;
   try {
     var res = await delDnsHost(domain);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DNSHOSTS_LIST_PAGE, 'DnsHostsItemClass', parseDnsHosts, { expectEmpty: true }).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.dnsHosts = check;
-    snapTab(S.tab);
+    if (gone) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('host-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
       m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('host-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
@@ -4547,6 +4810,7 @@ function wanForwards() {
   return S.wan.filter(function (w) { return w.domain; })[0] || null;
 }
 async function onPortAdd() {
+  var myTab = S.tab;
   var msg = document.getElementById('pm-msg');
   function val(id) { return (document.getElementById(id).value || '').trim(); }
   var desc = val('pm-desc'), client = val('pm-client');
@@ -4563,10 +4827,15 @@ async function onPortAdd() {
   var risky = ['21', '22', '23', '53', '80', '443', '5060'].indexOf(exPort) >= 0;
   if (!confirm((risky ? 'Port ' + exPort + ' is a common service port. ' : '') + 'Open port ' + exPort + ' to ' + client + '?')) return;
   msg.className = 'msg'; msg.textContent = 'Adding…';
+  var pmBtn = document.getElementById('pm-add');
+  if (pmBtn) pmBtn.disabled = true;
+  function pmEnable() { var b = document.getElementById('pm-add'); if (b) b.disabled = false; if (pmBtn) pmBtn.disabled = false; }
   try {
     var res = await addPortMap(w.domain, { desc: desc, client: client, proto: proto, inPort: inPort, exPort: exPort + ':' + exPort });
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(PORTMAP_PAGE, 'stPortMap', parsePortMap).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) {
       if (e.client !== client || e.desc !== desc) return false;
@@ -4575,45 +4844,55 @@ async function onPortAdd() {
       });
     });
     S.portmaps = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('pm-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { pmEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('pm-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    pmEnable();
   }
 }
 async function onPortDel(domain, btn) {
+  var myTab = S.tab;
   if (!confirm('Delete this port-mapping rule?')) return;
   btn.disabled = true;
   try {
     var res = await delPortMap(domain);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(PORTMAP_PAGE, 'stPortMap', parsePortMap, { expectEmpty: true }).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.portmaps = check;
-    snapTab(S.tab);
+    if (gone) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('pm-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
       m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('pm-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
 }
 async function onFirewallSet() {
+  var myTab = S.tab;
   var msg = document.getElementById('fw-msg');
   var level = document.getElementById('fw-level').value;
   if (!S.firewallFull || !S.firewallFull.tr181) {
@@ -4621,27 +4900,36 @@ async function onFirewallSet() {
   }
   if (!confirm('Set firewall to ' + level + '?')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
+  var fwBtn = document.getElementById('fw-set');
+  if (fwBtn) fwBtn.disabled = true;
+  function fwEnable() { var b = document.getElementById('fw-set'); if (b) b.disabled = false; if (fwBtn) fwBtn.disabled = false; }
   try {
     var res = await setFirewall(level);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.level === level;
     S.firewallFull = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('fw-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { fwEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('fw-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    fwEnable();
   }
 }
 async function onWlanAdvSave(band, btn) {
+  var myTab = S.tab;
   var msg = document.getElementById('wa-msg-' + band);
   function val(id) { return (document.getElementById(id).value || '').trim(); }
   var autoch = document.getElementById('wa-' + band + '-autoch').checked;
@@ -4662,12 +4950,15 @@ async function onWlanAdvSave(band, btn) {
   msg.className = 'msg'; msg.textContent = 'Saving…';
   try {
     var res = await setWlanAdv(r.domain, band === '2G' ? '1' : '2', vals);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var vc2 = await verifyRead(WLANADV_PAGE + '?' + band, 'stWlanWifi', parseWlanAdv).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     var vr2 = vc2 ? vc2.filter(function (x) { return x.domain === r.domain; })[0] || null : null;
     if (vr2) S.wlanAdv[band] = vr2;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('wa-msg-' + band);
     if (m2) {
       var chanOk = !!vr2 && (vals.autoch || String(vr2.channel) === String(vals.channel));
@@ -4676,66 +4967,84 @@ async function onWlanAdvSave(band, btn) {
       m2.textContent = seen2 ? 'Saved and verified. The radio reconnects briefly.' : 'The router replied OK but the values do not match yet. Reload and check.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('wa-msg-' + band);
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
 }
 async function onParentalAdd() {
+  var myTab = S.tab;
   var msg = document.getElementById('parental-msg');
   var mac = (document.getElementById('parental-mac').value || '').trim().replace(/-/g, ':').toUpperCase();
   var desc = (document.getElementById('parental-desc').value || '').trim();
   var tpl = document.getElementById('parental-tpl').value;
   if (!validMac(mac)) { msg.className = 'msg err'; msg.textContent = 'Invalid MAC format.'; return; }
   msg.className = 'msg'; msg.textContent = 'Adding…';
+  var pcBtn = document.getElementById('parental-add');
+  if (pcBtn) pcBtn.disabled = true;
+  function pcEnable() { var b = document.getElementById('parental-add'); if (b) b.disabled = false; if (pcBtn) pcBtn.disabled = false; }
   try {
     var res = await addParental(mac, desc, tpl);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(PARENTAL_INFO_PAGE, 'ChildListClass', parseParental).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.rules.some(function (e) { return e.mac === mac.toUpperCase() && String(e.desc || '') === desc && String(e.tpl || '').split('.').pop() === String(tpl).split('.').pop(); });
     S.parental = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('parental-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { pcEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('parental-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    pcEnable();
   }
 }
 async function onParentalDel(domain, btn) {
+  var myTab = S.tab;
   if (!confirm('Delete this parental rule?')) return;
   btn.disabled = true;
   try {
     var res = await delParental(domain);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(PARENTAL_INFO_PAGE, 'ChildListClass', parseParental, { expectEmpty: true }).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.rules.some(function (e) { return e.domain === domain; });
     S.parental = check;
-    snapTab(S.tab);
+    if (gone) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('parental-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
       m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('parental-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
 }
 async function onDdnsAdd() {
+  var myTab = S.tab;
   var msg = document.getElementById('ddns-msg');
   function val(id) { return (document.getElementById(id).value || '').trim(); }
   var vals = {
@@ -4749,15 +5058,21 @@ async function onDdnsAdd() {
   if (!wanDomain) { msg.className = 'msg err'; msg.textContent = 'Select a WAN.'; return; }
   if (!confirm('Add DDNS? The password goes to the router inside the URL (firmware limit) and may stay in browser history and router logs.')) return;
   msg.className = 'msg'; msg.textContent = 'Adding…';
+  var ddnsBtn = document.getElementById('ddns-add');
+  if (ddnsBtn) ddnsBtn.disabled = true;
+  function ddnsEnable() { var b = document.getElementById('ddns-add'); if (b) b.disabled = false; if (ddnsBtn) ddnsBtn.disabled = false; }
   try {
     var res = await addDdns(wanDomain, vals);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DDNS_PAGE, 'stDdns', parseDdns).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) { return e.name === vals.domain && String(e.user || '') === vals.user && String(e.provider || '') === vals.provider && String(e.host || '') === vals.host; });
     S.ddns = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var pwEl = document.getElementById('ddns-pass');
     if (pwEl) pwEl.value = '';
     var m2 = document.getElementById('ddns-msg');
@@ -4766,32 +5081,40 @@ async function onDdnsAdd() {
       m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { ddnsEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('ddns-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    ddnsEnable();
   }
 }
 async function onDdnsDel(domain, btn) {
+  var myTab = S.tab;
   if (!confirm('Delete this DDNS entry?')) return;
   btn.disabled = true;
   try {
     var res = await delDdns(domain);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(DDNS_PAGE, 'stDdns', parseDdns, { expectEmpty: true }).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.ddns = check;
-    snapTab(S.tab);
+    if (gone) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('ddns-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
       m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m3 = document.getElementById('ddns-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
   }
@@ -4810,33 +5133,42 @@ function onLoidToggle() {
   }
 }
 async function onUpnpToggle() {
+  var myTab = S.tab;
   var msg = document.getElementById('upnp-msg');
   var target = !(S.upnp && (S.upnp.main || S.upnp.slv));
   if (target && !confirm('Turn on UPnP? Apps on the LAN can open ports automatically.')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
+  var upnpBtn = document.getElementById('upnp-toggle');
+  if (upnpBtn) upnpBtn.disabled = true;
+  function upnpEnable() { var b = document.getElementById('upnp-toggle'); if (b) b.disabled = false; if (upnpBtn) upnpBtn.disabled = false; }
   try {
     var res = await setUpnp(target);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(UPNP_PAGE, 'enblMainUpnp', parseUpnp).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var mainOk = !check.hasMain || check.main === target;
     var slvOk = !check.hasSlv || check.slv === target;
     var seen = (check.hasMain || check.hasSlv) && mainOk && slvOk;
     S.upnp = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('upnp-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
       m2.textContent = seen ? ('UPnP ' + (target ? 'on' : 'off') + ' and verified.') : 'Router replied OK but not visible yet.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { upnpEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('upnp-msg');
     if (m3) {
       if (e.message === 'partial') { m3.className = 'msg err'; m3.textContent = 'UPnP partially applied. Main and slave differ. Reload and check.'; }
       else { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
     }
+    upnpEnable();
   }
 }
 async function setAcl(telnetLan, telnetWifi) {
@@ -4865,26 +5197,36 @@ function onAccPwSave() {
   copyText(nw, msg, 'New password valid and copied. The console deliberately does not submit directly: how the firmware encodes the password and the account node are unverified, and a wrong value can lock the router. Open the stock UI below and paste the password there.');
 }
 async function onAclToggle(which) {
+  var myTab = S.tab;
   var msg = document.getElementById('acl-msg');
   if (!S.acl) { msg.className = 'msg err'; msg.textContent = 'Status not read yet.'; return; }
   var target = which === 'lan' ? !S.acl.telnetLan : !S.acl.telnetWifi;
   if (target && !confirm('Turn on Telnet ' + (which === 'lan' ? 'LAN' : 'WiFi') + '? Port 23 opens with the current root password.')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
+  var aclLan = document.getElementById('acl-lan'), aclWifi = document.getElementById('acl-wifi');
+  if (aclLan) aclLan.disabled = true;
+  if (aclWifi) aclWifi.disabled = true;
+  function aclEnable() { var a = document.getElementById('acl-lan'), b = document.getElementById('acl-wifi'); if (a) a.disabled = false; if (b) b.disabled = false; }
   try {
     var res = await setAcl(which === 'lan' ? target : S.acl.telnetLan, which === 'wifi' ? target : S.acl.telnetWifi);
+    if (S.tab !== myTab) return;
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(ACL_PAGE, 'stAclInfo', parseAcl).catch(rethrowExpired);
+    if (S.tab !== myTab) return;
     if (!check) throw new Error('verify-unreadable');
     var seen = (which === 'lan' ? check.telnetLan : check.telnetWifi) === target;
     S.acl = check;
-    snapTab(S.tab);
+    if (seen) dropDraft(S.tab); else snapTab(S.tab);
     render();
+    restoreTab(S.tab);
     var m2 = document.getElementById('acl-msg');
     if (m2) { m2.className = seen ? 'msg ok' : 'msg err'; m2.textContent = seen ? ('Telnet ' + (which === 'lan' ? 'LAN' : 'WiFi') + ' ' + (target ? 'on' : 'off') + ' and verified.') : 'Router replied OK but not visible yet.'; }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { aclEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     var m3 = document.getElementById('acl-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    aclEnable();
   }
 }
 function validProfile(p) {
@@ -4907,19 +5249,31 @@ async function onProfileSave() {
   var msg = document.getElementById('prof-msg');
   var name = (document.getElementById('profile-name').value || '').trim().slice(0, 40);
   if (!name) { msg.className = 'msg err'; msg.textContent = 'Enter a profile name.'; return; }
-  var list = loadJSON(PROFILES_KEY, []);
-  if (list.some(function (x) { return x.name === name; })) { msg.className = 'msg err'; msg.textContent = 'Profile "' + name + '" already exists.'; return; }
-  list.push(Object.assign({ name: name }, captureSettings()));
-  saveJSON(PROFILES_KEY, list);
-  var back = loadJSON(PROFILES_KEY, []);
-  var saved = back.some(function (x) { return x.name === name; });
-  snapTab(S.tab);
+  var candidate = Object.assign({ name: name }, captureSettings());
+  if (!validProfile(candidate)) { msg.className = 'msg err'; msg.textContent = 'Current settings are incomplete. Reload and try again.'; return; }
+  var myTab = S.tab;
+  var saveBtn = document.getElementById('prof-save');
+  if (saveBtn) saveBtn.disabled = true;
+  function profSaveEnable() { var b = document.getElementById('prof-save'); if (b) b.disabled = false; }
+  var saved = await withLock('hgconsole-profiles', function () {
+    var list = loadProfiles();
+    if (list.some(function (x) { return x.name === name; })) return 'dup';
+    list.push(candidate);
+    saveJSON(PROFILES_KEY, list);
+    var back = loadProfiles();
+    return back.some(function (x) { return x.name === name; });
+  }).catch(function () { return false; });
+  if (S.tab !== myTab) return;
+  if (saved === 'dup') { msg = document.getElementById('prof-msg') || msg; msg.className = 'msg err'; msg.textContent = 'Profile "' + name + '" already exists.'; profSaveEnable(); return; }
+  if (saved) dropDraft(S.tab); else snapTab(S.tab);
   render();
+  restoreTab(S.tab);
   var m2 = document.getElementById('prof-msg');
   if (m2) { m2.className = saved ? 'msg ok' : 'msg err'; m2.textContent = saved ? 'Profile "' + name + '" saved.' : 'Save failed. Storage is full or blocked.'; }
 }
 async function onProfileApply(i, btn) {
-  var list = loadJSON(PROFILES_KEY, []);
+  var myTab = S.tab;
+  var list = loadProfiles();
   var p = list[i];
   if (!p) return;
   var msg = document.getElementById('prof-msg');
@@ -4951,12 +5305,12 @@ async function onProfileApply(i, btn) {
   try {
     var dnsSrc = p.dns || (p.dhcp ? [p.dhcp.dns1, p.dhcp.dns2] : null);
     if (dnsSrc && !validDnsIp(dnsSrc[0] || '')) dnsSrc = null;
-    if (dnsSrc) await step('DNS', function () { return setDns(dnsSrc[0], dnsSrc[1]); }, async function () {
+    if (dnsSrc) { await step('DNS', function () { return setDns(dnsSrc[0], dnsSrc[1]); }, async function () {
       var c = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
       if (!c) return false;
       S.dhcpSrvFull = c;
       return c.dns1 === dnsSrc[0] && (c.dns2 || '') === (dnsSrc[1] || '');
-    });
+    }); if (S.tab !== myTab) return; }
     if (p.dhcp) {
       var dd = Object.assign({}, p.dhcp);
       if (dnsSrc) { dd.dns1 = dnsSrc[0]; dd.dns2 = dnsSrc[1]; }
@@ -4968,21 +5322,22 @@ async function onProfileApply(i, btn) {
           String(c.enabled || '') === (dd.enable ? '1' : '0') && String(c.lease || '') === String(dd.lease) &&
           String(c.dns1 || '') === String(dd.dns1) && String(c.dns2 || '') === String(dd.dns2 || '');
       });
+      if (S.tab !== myTab) return;
     }
-    if (p.firewall) await step('Firewall', function () { return setFirewall(p.firewall.level); }, async function () {
+    if (p.firewall) { await step('Firewall', function () { return setFirewall(p.firewall.level); }, async function () {
       var c = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
       if (!c) return false;
       S.firewallFull = c;
       return c.level === p.firewall.level;
-    });
-    if (p.upnp) await step('UPnP', function () { return setUpnp(p.upnp.on); }, async function () {
+    }); if (S.tab !== myTab) return; }
+    if (p.upnp) { await step('UPnP', function () { return setUpnp(p.upnp.on); }, async function () {
       var c = await verifyRead(UPNP_PAGE, 'enblMainUpnp', parseUpnp).catch(rethrowExpired);
       if (!c) return false;
       S.upnp = c;
       var mOk = !c.hasMain || c.main === p.upnp.on;
       var sOk = !c.hasSlv || c.slv === p.upnp.on;
       return (c.hasMain || c.hasSlv) && mOk && sOk;
-    });
+    }); if (S.tab !== myTab) return; }
     if (p.wlanAdv) {
       var bands = Object.keys(p.wlanAdv);
       for (var b = 0; b < bands.length; b++) {
@@ -5008,34 +5363,47 @@ async function onProfileApply(i, btn) {
           return chanOk && String(vr.regdom) === String(wVals.regdom) && String(vr.power) === String(wVals.power) &&
             !!vr.autoch === !!wVals.autoch && String(vr.ht20) === String(wVals.ht20);
         });
+        if (S.tab !== myTab) return;
       }
     }
+    if (S.tab !== myTab) return;
     S.loaded.network = false;
     await loadTab('network');
+    if (S.tab !== myTab) return;
     var m2 = document.getElementById('prof-msg');
     if (m2) {
       m2.className = fail.length ? 'msg err' : 'msg ok';
       m2.textContent = 'Done. Applied: ' + (done.join(', ') || '-') + (fail.length ? '. Failed: ' + fail.join(', ') : '') + '.';
     }
   } catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
+    if (S.tab !== myTab) return;
     if (btn) btn.disabled = false;
     var m3 = document.getElementById('prof-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Stopped: ' + (e.message || 'network') + '.'; }
   }
 }
 async function onProfileDel(i) {
-  var list = loadJSON(PROFILES_KEY, []);
+  var myTab = S.tab;
+  var list = loadProfiles();
   if (!list[i]) return;
   if (!confirm('Delete profile "' + list[i].name + '"?')) return;
-  list.splice(i, 1);
-  saveJSON(PROFILES_KEY, list);
-  snapTab(S.tab);
+  var delName = list[i].name;
+  var delBtn = document.querySelector('[data-prof-del="' + i + '"]');
+  if (delBtn) delBtn.disabled = true;
+  await withLock('hgconsole-profiles', function () {
+    var fresh = loadProfiles();
+    var idx = -1;
+    fresh.forEach(function (x, k) { if (x.name === delName && idx < 0) idx = k; });
+    if (idx >= 0) { fresh.splice(idx, 1); saveJSON(PROFILES_KEY, fresh); }
+  }).catch(function () {});
+  if (S.tab !== myTab) return;
+  dropDraft(S.tab);
   render();
 }
 function onProfileExport() {
   var msg = document.getElementById('prof-msg');
-  var list = loadJSON(PROFILES_KEY, []);
+  var list = loadProfiles();
   if (!list.length) { msg.className = 'msg err'; msg.textContent = 'No profiles yet.'; return; }
   var blob = new Blob([JSON.stringify(list)], { type: 'application/json' });
   var a = document.createElement('a');
@@ -5052,21 +5420,28 @@ function onProfileImport(ev) {
   if (!f) return;
   if (f.size > 1048576) { msg.className = 'msg err'; msg.textContent = 'Profile file too big (max 1 MB).'; ev.target.value = ''; return; }
   var rd = new FileReader();
-  rd.onload = function () {
+  rd.onload = async function () {
     try {
       var arr = JSON.parse(rd.result);
       if (!Array.isArray(arr)) throw new Error('bad');
       var ok = arr.filter(validProfile);
       if (!ok.length) throw new Error('bad');
-      var list = loadJSON(PROFILES_KEY, []);
+      var list = loadProfiles();
       ok.forEach(function (p) {
         if (!list.some(function (x) { return x.name === p.name; })) list.push(p);
       });
-      saveJSON(PROFILES_KEY, list);
-      var back = loadJSON(PROFILES_KEY, []);
+      await withLock('hgconsole-profiles', function () {
+        var fresh = loadProfiles();
+        list.forEach(function (p) {
+          if (!fresh.some(function (x) { return x.name === p.name; })) fresh.push(p);
+        });
+        saveJSON(PROFILES_KEY, fresh);
+      }).catch(function () {});
+      var back = loadProfiles();
       var savedN = ok.filter(function (p) { return back.some(function (x) { return x.name === p.name; }); }).length;
-      snapTab(S.tab);
+      if (savedN) dropDraft(S.tab); else snapTab(S.tab);
       render();
+      restoreTab(S.tab);
       var m2 = document.getElementById('prof-msg');
       if (m2) {
         m2.className = savedN ? 'msg ok' : 'msg err';
@@ -5288,7 +5663,7 @@ async function onCfgLive() {
   try { text = await fetchConfigText(); }
   catch (e) {
     if (e && e.expired) return boot(true);
-    msg.className = 'msg err'; msg.textContent = 'Failed to read config from the router. Try downloading it manually.';
+    msg.className = 'msg err'; msg.textContent = 'Failed to read config from the router (' + readErr(e) + '). Try downloading it manually.';
     return;
   }
   cfgIngest(text, 'router-live');
@@ -5353,12 +5728,13 @@ async function uploadConfigXml(text) {
   var r = await fetchT('/cfgfileupload.cgi?RequestFile=html/ssmp/reset/reset.asp&FileType=config', { method: 'POST', body: fd, credentials: 'same-origin' }, 60000);
   var body = '';
   try { body = await r.text(); } catch (e) { return 'dropped'; }
-  if (/(login\.cgi|GetRandCount|Waiting\.\.\.)/.test(body)) throw { expired: true };
+  if (/(login\.cgi|GetRandCount|Waiting\.\.\.)/.test(body)) throw new SessionExpired();
   if (body.indexOf('s131a') >= 0) return 'reboot';
   if (body.indexOf('s1012') >= 0) return 'rejected';
-  return (r.status >= 200 && r.status < 400) ? 'unknown' : 'http' + r.status;
+  return (r.status >= 200 && r.status < 400) ? 'unknown' : 'http-' + r.status;
 }
 async function onCfgUpload(which) {
+  var myTab = S.tab;
   var msg = document.getElementById('cfg-up-msg');
   if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin).'; return; }
   var text = which === 'patch' ? S.cfgPatched : S.cfgText;
@@ -5369,31 +5745,39 @@ async function onCfgUpload(which) {
   if (text.indexOf('InternetGatewayDevice') < 0 || text.length < 1000) { msg.className = 'msg err'; msg.textContent = 'Not a valid config file.'; return; }
   if (!confirm('Upload ' + label + '? The router restarts for 2-3 minutes. A wrong file can brick it. Continue?')) return;
   msg.className = 'msg'; msg.textContent = 'Uploading ' + label + '…';
+  var upPatch = document.getElementById('cfg-up-patch'), upOrig = document.getElementById('cfg-up-orig');
+  if (upPatch) upPatch.disabled = true;
+  if (upOrig) upOrig.disabled = true;
+  function upEnable() { var a = document.getElementById('cfg-up-patch'), b = document.getElementById('cfg-up-orig'); if (a) a.disabled = !S.cfgPatched; if (b) b.disabled = false; }
   var res;
   try { res = await uploadConfigXml(text); }
   catch (e) {
-    if (e && e.expired) return boot(true);
+    if (e && e.expired) { upEnable(); return boot(true); }
+    if (S.tab !== myTab) return;
     msg.className = 'msg err'; msg.textContent = 'Upload failed (network?). The router probably did not change.';
+    upEnable();
     return;
   }
+  if (S.tab !== myTab) return;
   if (res === 'reboot') {
     msg.className = 'msg ok'; msg.textContent = 'Accepted, the router restarts. Wait 2-3 minutes, sign in again' + (which === 'patch' ? ' as ' + (S.cfgPatchedTarget || 'the patch target account') + '.' : '.');
-    var myTab = S.tab;
+    upEnable();
+    var myTabPoll = S.tab;
     (function poll(n) {
       var live0 = document.getElementById('cfg-up-msg');
-      if (n <= 0 || S.tab !== myTab || !live0) return;
+      if (n <= 0 || S.tab !== myTabPoll || !live0) return;
       setTimeout(function () {
         fetchT('/', { method: 'HEAD', cache: 'no-store' }, 10000).then(function () {
           var live = document.getElementById('cfg-up-msg');
-          if (live && S.tab === myTab) live.textContent += ' Router is up now.';
+          if (live && S.tab === myTabPoll) live.textContent += ' Router is up now.';
         }).catch(function () { poll(n - 1); });
       }, 5000);
     })(36);
   }
-  else if (res === 'rejected') { msg.className = 'msg err'; msg.textContent = 'Rejected (s1012). File mismatch, or the account cannot upload.'; }
-  else if (res === 'dropped') { msg.className = 'msg'; msg.textContent = 'Connection dropped (router may be restarting). Wait 2-3 minutes.'; }
-  else if (res === 'notoken') { msg.className = 'msg err'; msg.textContent = 'Could not get an upload token (session?). Reload the console.'; }
-  else { msg.className = 'msg err'; msg.textContent = 'Unknown response (' + res + '). Check the router manually.'; }
+  else if (res === 'rejected') { msg.className = 'msg err'; msg.textContent = 'Rejected (s1012). File mismatch, or the account cannot upload.'; upEnable(); }
+  else if (res === 'dropped') { msg.className = 'msg'; msg.textContent = 'Connection dropped (router may be restarting). Wait 2-3 minutes.'; upEnable(); }
+  else if (res === 'notoken') { msg.className = 'msg err'; msg.textContent = 'Could not get an upload token (session?). Reload the console.'; upEnable(); }
+  else { msg.className = 'msg err'; msg.textContent = 'Unknown response (' + res + '). Check the router manually.'; upEnable(); }
 }
 async function onCfgDl(btn) {
   var b = btn && btn.target ? btn.target : null;
@@ -5407,7 +5791,7 @@ async function onCfgDl(btn) {
     msg.className = 'msg ok'; msg.textContent = 'Config file downloaded.';
   } catch (e) {
     if (e && e.expired) return boot(true);
-    msg.className = 'msg err'; msg.textContent = 'Download failed. Try again.';
+    msg.className = 'msg err'; msg.textContent = 'Download failed (' + readErr(e) + '). Try again.';
   }
   if (b) b.disabled = false;
 }
@@ -5496,9 +5880,16 @@ async function bridgeSpeed(body, ms) {
   try {
     var r = await fetch(serverBase() + '/speed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: c.signal });
     if (!r.ok && r.status === 404) throw new Error('bridge-old');
+    if (!r.ok && (r.status === 429 || r.status === 400 || r.status === 403)) {
+      var sj = null;
+      try { sj = await r.json(); } catch (e2) { sj = null; }
+      var se = new Error((sj && sj.error) || ('http-' + r.status));
+      se.server = true;
+      throw se;
+    }
     return await r.json();
   } catch (e) {
-    if (e && e.message === 'bridge-old') throw e;
+    if (e && (e.message === 'bridge-old' || e.server)) throw e;
     throw new Error('bridge-down');
   } finally { clearTimeout(to); if (S.speedControllers) S.speedControllers.delete(c); }
 }
@@ -5540,6 +5931,7 @@ async function probeServer() {
   } catch (e) {
     if (e && e.message === 'bridge-old') { say('Console server is outdated. Restart run.cmd (Ctrl+C, double-click it again).', false); return; }
     if (e && e.message === 'https-blocked') { say('Bridge needs the router page over http, not https.', false); return; }
+    if (e && e.message && e.message !== 'bridge-down') { say(e.message, false); return; }
   }
   say('Console server not running. That is fine; the speed test runs in the browser via Cloudflare.');
 }
@@ -5626,6 +6018,7 @@ async function onSpeedRun() {
     speedLive('Stopping…');
     return;
   }
+  if (offlineNow()) { speedLive('No network connection on this PC.'); return; }
   S.speedRunning = true;
   S.speedStopped = false;
   S.speedGen = (S.speedGen || 0) + 1;
@@ -5649,7 +6042,7 @@ async function onSpeedRun() {
       S.speedPhase = 'Measuring download via the console server';
       speedLive(S.speedPhase + '…');
       try { res.down = await serverMeasure('down', 6); } catch (e) { res.down = null; }
-      if (S.speedGen === myGen) { if (res.down != null) { res.downSrv = 'console server'; speedSrvFail = 0; } else speedSrvFail++; }
+      if (S.speedGen === myGen) { if (res.down != null) { res.downSrv = 'console server'; speedSrvFail = 0; } else { speedSrvFail++; if (speedSrvFail >= 2) { speedSrvFail = 2; S.speedLocal = null; try { localStorage.removeItem(TACH_KEY); } catch (e2) {} } } }
     }
     downs.push({ label: 'Cloudflare', urls: SPEED.cfDown, secs: 6, workers: 6, cap: SPEED.capDown });
     downs.push({ label: 'jsDelivr', urls: SPEED.jsDown, secs: 8, workers: 6, cap: SPEED.capDownAlt });
@@ -5664,7 +6057,7 @@ async function onSpeedRun() {
       S.speedPhase = 'Measuring upload via the console server';
       speedLive(S.speedPhase + '…');
       try { res.up = await serverMeasure('up', 5); } catch (e) { res.up = null; }
-      if (S.speedGen === myGen) { if (res.up != null) { res.upSrv = 'console server'; speedSrvFail = 0; } else speedSrvFail++; }
+      if (S.speedGen === myGen) { if (res.up != null) { res.upSrv = 'console server'; speedSrvFail = 0; } else { speedSrvFail++; if (speedSrvFail >= 2) { speedSrvFail = 2; S.speedLocal = null; try { localStorage.removeItem(TACH_KEY); } catch (e2) {} } } }
     }
     ups.push({ label: 'Cloudflare', url: SPEED.cfUp[0], secs: 5, workers: 4, cap: SPEED.capUp });
     for (var ui = 0; ui < ups.length && !S.speedStopped && S.speedGen === myGen && res.up == null; ui++) {
@@ -5717,14 +6110,13 @@ async function onReboot() {
   var tries = 0;
   async function poll() {
     tries++;
+    var c = new AbortController();
+    var to = setTimeout(function () { c.abort(); }, 8000);
     try {
-      var c = new AbortController();
-      var to = setTimeout(function () { c.abort(); }, 8000);
       var r = await fetch('/', { credentials: 'same-origin', cache: 'no-store', signal: c.signal });
       var t = await r.text();
-      clearTimeout(to);
       if (r.ok && t.length > 200 && t.indexOf('Waiting...') < 0 && /login\.cgi|LoginTimes|MainPage|HG8245/i.test(t)) { location.reload(); return; }
-    } catch (e) {}
+    } catch (e) {} finally { clearTimeout(to); }
     if (tries >= 18) {
       viewFatal(root, 'Router not online yet', 'Wait a moment, then reload this page.');
       return;
@@ -5791,15 +6183,19 @@ function viewLogin(root, info, loginSrc) {
 }
 
 async function loadDevices() {
+  var myGen = S.tabGen || 0;
   var src = await apiText(DEV_PAGE, '');
   var devs = parseDevices(src);
+  if (S.tabGen !== myGen && S.tabGen) return;
   if (devs.length) S.devices = devs;
-  try { S.stats = parseDevStats(await apiText(DEV_DETAIL_PAGE)); } catch (e) { if (e && e.expired) throw e; }
+  try { var st = parseDevStats(await apiText(DEV_DETAIL_PAGE)); if (S.tabGen !== myGen && S.tabGen) return; S.stats = st; } catch (e) { if (e && e.expired) throw e; }
 }
 async function loadRadios() {
+  var myGen = S.tabGen || 0;
   var pages = [];
   try { pages.push(await apiText(WLAN_PAGE)); } catch (e) { if (e && e.expired) throw e; }
   try { pages.push(await apiText(WLAN_PAGE + '?2G')); } catch (e) { if (e && e.expired) throw e; }
+  if (S.tabGen !== myGen && S.tabGen) return;
   var keys = {};
   pages.forEach(function (p) {
     callArgs(p, 'stPreSharedKey').forEach(function (a) { if (a.length >= 2 && a[0] && a[1]) keys[a[0]] = a[1]; });
@@ -5817,24 +6213,29 @@ async function loadRadios() {
     var m = parseWps(p);
     Object.keys(m).forEach(function (k) { if (!wps[k]) wps[k] = m[k]; });
   });
+  if (S.tabGen !== myGen && S.tabGen) return;
   if (Object.keys(wps).length) S.wps = wps;
   if (list.length) S.radios = list;
 }
 async function loadWan() {
+  var myGen = S.tabGen || 0;
   var order = WAN_SRC === 'info' ? ['info', 'list'] : ['list', 'info'];
   var gotWan = false;
   for (var i = 0; i < order.length; i++) {
+    if (S.tabGen !== myGen && S.tabGen) return;
     if (order[i] === 'list') {
       try {
         var token = parseMainPageToken(await apiText(MAIN_PAGE));
         if (!token) continue;
         var w = parseWan(await apiText(WAN_LIST_PAGE, 'x.X_HW_Token=' + encodeURIComponent(token)));
+        if (S.tabGen !== myGen && S.tabGen) return;
         if (w.length && !gotWan) { S.wan = w; WAN_SRC = 'list'; gotWan = true; }
       } catch (e) { if (e && e.expired) throw e; }
     } else {
       try {
         var src = await apiText(WAN_INFO_PAGE);
         var w2 = parseWan(src);
+        if (S.tabGen !== myGen && S.tabGen) return;
         if (w2.length && !gotWan) { S.wan = w2; WAN_SRC = 'info'; gotWan = true; }
         var st = parseWanStats(src);
         if (st) S.wanStats = st;
@@ -5843,18 +6244,23 @@ async function loadWan() {
   }
 }
 async function loadSys() {
+  var myGen = S.tabGen || 0;
+  function live() { return !S.tabGen || S.tabGen === myGen; }
   var jobs = [
     fetchSmart(SYS_PAGE).then(function (t) {
+      if (!live()) return;
       var s = parseSysInfo(t);
       if (s.model || s.serial || s.uptime != null) { S.sys = s; if (s.model) S.model = s.model; }
       var o = parseOntReg(t);
       if (o) S.ontReg = o;
     }),
     fetchSmart(OPTIC_PAGE).then(function (t) {
+      if (!live()) return;
       var o = parseOptic(t);
       if (o.tx !== '' || o.rx !== '' || o.status !== '') S.optic = o;
     }),
     fetchSmart(ETH_PAGE).then(function (t) {
+      if (!live()) return;
       var e = parseEth(t);
       if (e.length) S.eth = e;
     })
@@ -5865,8 +6271,10 @@ async function loadSys() {
   results.forEach(function (e) { if (e && e.expired) throw e; });
 }
 async function loadWlanInfoOnly() {
+  var myGen = S.tabGen || 0;
   try {
     var t = await fetchSmart(WLANINFO_PAGE);
+    if (S.tabGen !== myGen && S.tabGen) return;
     var w = parseWlanInfo(t);
     if (w.chan || w.chip24 || w.chip5) S.wlaninfo = w;
     var st = parseWlanStats(t);
@@ -5887,62 +6295,79 @@ function mergeSta() {
   });
 }
 async function loadStaQuiet() {
+  var myGen = S.tabGen || 0;
   try {
     var list = parseStaList(await fetchSmart(STA_QUERY_PAGE));
+    if (S.tabGen !== myGen && S.tabGen) return;
     if (list.length) { S.sta = list; S.staAt = now(); mergeSta(); }
   } catch (e) { if (e && e.expired) throw e; }
 }
 async function loadSelfTest() {
+  var myGen = S.tabGen || 0;
   try {
     var t = parseSelfTest(await fetchSmart(SELFTEST_PAGE));
+    if (S.tabGen !== myGen && S.tabGen) return;
     if (t.length) S.selftest = t;
   } catch (e) { if (e && e.expired) throw e; }
 }
 async function loadAdvanced() {
+  var myGen = S.tabGen || 0;
+  function live() { return !S.tabGen || S.tabGen === myGen; }
   var jobs = [
     fetchSmart(MAC_PAGE).then(function (t) {
+      if (!live()) return;
       var m = parseMacFilter(t);
       if (m.list.length || t.indexOf('stMacFilter') >= 0 || t.indexOf('WhiteList') >= 0) S.mac = m;
     }),
     fetchSmart(DHCPSTATIC_PAGE).then(function (t) {
+      if (!live()) return;
       var l = parseDhcpStatic(t);
       if (l.length || t.indexOf('stDhcp') >= 0) S.dhcpStatic = l;
     }),
     apiText(DHCPLEASE_PAGE, '').then(function (t) {
+      if (!live()) return;
       var l = parseDhcpLeases(t);
       if (l.length) S.dhcpLeases = l;
     }, function (e) {
       if (e && e.expired) throw e;
       return apiText(RAND_TOKEN_PAGE).then(function (rt) {
+        if (!live()) return;
         var tok = parseOnttoken(rt) || '';
         if (!tok) return;
         return apiText(DHCPLEASE_PAGE, 'x.X_HW_Token=' + encodeURIComponent(tok)).then(function (t) {
+          if (!live()) return;
           var l = parseDhcpLeases(t);
           if (l.length) S.dhcpLeases = l;
         }, function () {});
       }, function () {});
     }),
     fetchSmart(DMZ_PAGE).then(function (t) {
+      if (!live()) return;
       var l = parseDmz(t);
       if (l.length || t.indexOf('stDMZInfo') >= 0) S.dmz = l;
     }),
     fetchSmart(ONTSTATE_PAGE).then(function (t) {
+      if (!live()) return;
       var o = parseOntState(t);
       if (o.pon || o.reg) S.ont = o;
     }),
     fetchSmart(DHCPSRV_PAGE).then(function (t) {
+      if (!live()) return;
       var d = parseDhcpSrv(t);
       if (d.dns1 || d.dns2) S.dhcpSrv = d;
     }),
     fetchSmart(FIREWALL_PAGE).then(function (t) {
+      if (!live()) return;
       var f = parseFirewall(t);
       if (f) S.firewall = f;
     }),
     fetchSmart(ALG_PAGE).then(function (t) {
+      if (!live()) return;
       var a = parseAlg(t);
       if (a.length) S.alg = a;
     }),
     fetchSmart(TR069_PAGE).then(function (t) {
+      if (!live()) return;
       var r = parseTr069(t);
       if (r.enabled || r.url) S.tr069 = r;
     })
@@ -5953,20 +6378,26 @@ async function loadAdvanced() {
   results.forEach(function (e) { if (e && e.expired) throw e; });
 }
 async function loadStatusExtra() {
+  var myGen = S.tabGen || 0;
+  function live() { return !S.tabGen || S.tabGen === myGen; }
   var jobs = [
     fetchSmart(SNTP_PAGE).then(function (t) {
+      if (!live()) return;
       var s = parseSntp(t);
       if (s) S.sntp = s;
     }),
     fetchSmart(ARPPING_PAGE).then(function (t) {
+      if (!live()) return;
       var parsed = parseArpPing(t);
       if (String(t || '').indexOf('ArpPingItem') >= 0 || parsed.length) S.arp = parsed;
     }),
     fetchSmart(USERS_PAGE).then(function (t) {
+      if (!live()) return;
       var u = parseUsers(t);
       if (u.length) S.users = u;
     }),
     fetchSmart(MAIN_PAGE).then(function (t) {
+      if (!live()) return;
       var r = parseRepeater(t);
       if (r) S.repeater = r;
     })
@@ -5977,20 +6408,26 @@ async function loadStatusExtra() {
   results.forEach(function (e) { if (e && e.expired) throw e; });
 }
 async function loadProvVoipHome() {
+  var myGen = S.tabGen || 0;
+  function live() { return !S.tabGen || S.tabGen === myGen; }
   var jobs = [
     apiText(PROV_STATE_PAGE, '').then(function (t) {
+      if (!live()) return;
       var p = parseProvisioning(t);
       if (p) S.prov = p;
     }, function (e) { if (e && e.expired) throw e; }),
     fetchSmart(VOIP_PAGE).then(function (t) {
+      if (!live()) return;
       var v = parseVoip(t);
       if (v.length) { S.voip = v; return; }
       return fetchSmart(VOIP_ALT_PAGE).then(function (t2) {
+        if (!live()) return;
         var v2 = parseVoip(t2);
         if (v2.length) S.voip = v2;
       });
     }),
     fetchSmart(HOMENET_PAGE).then(function (t) {
+      if (!live()) return;
       var h = parseHomeNet(t);
       if (h.aps.length || h.ssids.length || h.plc.length) S.homenet = h;
     })
@@ -6001,51 +6438,64 @@ async function loadProvVoipHome() {
   results.forEach(function (e) { if (e && e.expired) throw e; });
 }
 async function loadNetwork() {
+  var myGen = S.tabGen || 0;
+  function live() { return !S.tabGen || S.tabGen === myGen; }
   var jobs = [
     fetchSmart(DHCPSRV_FULL_PAGE).then(function (t) {
+      if (!live()) return;
       var d = parseDhcpServer(t);
       if (d) {
         S.dhcpSrvFull = d; S.dns = [d.dns1, d.dns2];
-        if (!loadJSON(DNS_ORIG_KEY, null) && d.dns1) saveJSON(DNS_ORIG_KEY, [d.dns1, d.dns2]);
+        if (!loadDnsOrig() && d.dns1 && validDnsIp(d.dns1)) saveJSON(DNS_ORIG_KEY, [d.dns1, d.dns2]);
       }
     }),
     fetchSmart(DNSHOSTS_LIST_PAGE).then(function (t) {
+      if (!live()) return;
       var l = parseDnsHosts(t);
       if (l.length || t.indexOf('DnsHostsItemClass') >= 0) S.dnsHosts = l;
     }),
     fetchSmart(PORTMAP_PAGE).then(function (t) {
+      if (!live()) return;
       var l = parsePortMap(t);
       if (l.length || t.indexOf('stPortMap') >= 0) S.portmaps = l;
     }),
     fetchSmart(FIREWALL_PAGE).then(function (t) {
+      if (!live()) return;
       var f = parseFirewallFull(t);
       if (f) S.firewallFull = f;
     }),
     fetchSmart(WLANADV_PAGE + '?2G').then(function (t) {
+      if (!live()) return;
       var l = parseWlanAdv(t);
       if (l.length) S.wlanAdv['2G'] = l[0];
     }),
     fetchSmart(WLANADV_PAGE + '?5G').then(function (t) {
+      if (!live()) return;
       var l = parseWlanAdv(t);
       if (l.length) S.wlanAdv['5G'] = l[0];
     }),
     fetchSmart(PARENTAL_INFO_PAGE).then(function (t) {
+      if (!live()) return;
       var p = parseParental(t);
       if (p.rules.length || p.templates.length || t.indexOf('ChildListClass') >= 0) S.parental = p;
     }),
     fetchSmart(DDNS_PAGE).then(function (t) {
+      if (!live()) return;
       var l = parseDdns(t);
       if (l.length || t.indexOf('stDdns') >= 0) S.ddns = l;
     }),
     fetchSmart(UPNP_PAGE).then(function (t) {
+      if (!live()) return;
       var u = parseUpnp(t);
       if (u) S.upnp = u;
     }),
     fetchSmart(ONTAUTH_PAGE).then(function (t) {
+      if (!live()) return;
       var o = parseOntAuth(t);
       if (o) S.ontAuth = o;
     }),
     fetchSmart(ACL_PAGE).then(function (t) {
+      if (!live()) return;
       var a = parseAcl(t);
       if (a) S.acl = a;
     })
@@ -6056,14 +6506,18 @@ async function loadNetwork() {
   results.forEach(function (e) { if (e && e.expired) throw e; });
 }
 async function loadSupport() {
+  var myGen = S.tabGen || 0;
   if (!S.support) {
     var found = await probePaths(SUPPORT_CANDIDATES);
+    if (S.tabGen !== myGen && S.tabGen) return;
     if (found) S.support = found;
   }
 }
 async function loadFwProbe() {
+  var myGen = S.tabGen || 0;
   if (!S.fwpage) {
     var found = await probePaths(FW_CANDIDATES);
+    if (S.tabGen !== myGen && S.tabGen) return;
     if (found) S.fwpage = found;
   }
 }
@@ -6090,6 +6544,7 @@ async function boot(rel) {
   booting = true;
   try {
     var root = $('#hgconsole');
+    if (offlineNow()) { viewFatal(root, 'No network connection on this PC', 'Check the cable or WiFi to this PC, then try again.'); return; }
     viewLoading(root, rel ? 'resume session' : 'session');
     try {
       await loadDevices();
@@ -6103,7 +6558,7 @@ async function boot(rel) {
         viewLogin(root, info, src);
         return;
       }
-      viewFatal(root, 'Router not responding', 'Check the cable or WiFi to the router, then try again.');
+      viewFatal(root, 'Router not responding', 'Check the cable or WiFi to the router, then try again (' + readErr(e) + ').');
       return;
     }
     S.updated = now();
@@ -6138,6 +6593,15 @@ function checkWanNotif() {
 function onNotifToggle() {
   var msg = document.getElementById('notif-msg');
   if (typeof Notification === 'undefined') { if (msg) { msg.className = 'msg err'; msg.textContent = 'The browser does not support notifications.'; } return; }
+  try {
+    if (localStorage.getItem(NOTIF_KEY) === '1' && Notification.permission !== 'granted') {
+      try { localStorage.setItem(NOTIF_KEY, '0'); } catch (e2) {}
+      render();
+      var m0 = document.getElementById('notif-msg');
+      if (m0) { m0.className = 'msg err'; m0.textContent = 'Notification permission was revoked. Alerts are off.'; }
+      return;
+    }
+  } catch (e) {}
   if (notifOn()) { try { localStorage.setItem(NOTIF_KEY, '0'); } catch (e) {} render(); return; }
   Notification.requestPermission().then(function (p) {
     if (p === 'granted') { try { localStorage.setItem(NOTIF_KEY, '1'); } catch (e) {} lastWanStatus = (inet() || {}).status || null; render(); }
@@ -6268,19 +6732,32 @@ function migrateV1() {
   // One pass: copy v1 keys to v2 keys and remap tab names. Corrupt entries never break boot.
   ['tab', 'sub', 'nav', 'theme', 'dns-orig', 'devlabels', 'profiles', 'avail', 'notif', 'speedhist', 'speedlocal'].forEach(function (k) {
     try {
-      if (!localStorage.getItem('hgconsole-' + k)) {
-        var v = localStorage.getItem('hgkonsol-' + k);
-        if (v) localStorage.setItem('hgconsole-' + k, v);
+      var dest = localStorage.getItem('hgconsole-' + k);
+      var src = localStorage.getItem('hgkonsol-' + k);
+      if (!src) return;
+      if (!dest) {
+        localStorage.setItem('hgconsole-' + k, src);
+      } else {
+        var destOk = true, srcOk = true;
+        try { JSON.parse(dest); } catch (e) { destOk = dest === 'off2' || dest === '1' || dest === '0' || /^(light|dark|auto)$/.test(dest) || /^[a-z:,-]+$/.test(dest); }
+        try { JSON.parse(src); } catch (e2) { srcOk = src === 'off2' || src === '1' || src === '0' || /^(light|dark|auto)$/.test(src) || /^[a-z:,-]+$/.test(src); }
+        if (!destOk && srcOk) localStorage.setItem('hgconsole-' + k, src);
       }
-      localStorage.removeItem('hgkonsol-' + k);
+      try {
+        var verify = localStorage.getItem('hgconsole-' + k);
+        if (verify) { localStorage.removeItem('hgkonsol-' + k); }
+      } catch (e4) {}
     } catch (e) {}
   });
   try {
-    if (!sessionStorage.getItem('hgconsole')) {
-      var w = sessionStorage.getItem('hgkonsol');
-      if (w) sessionStorage.setItem('hgconsole', w);
+    var sdest = sessionStorage.getItem('hgconsole');
+    var ssrc = sessionStorage.getItem('hgkonsol');
+    if (ssrc && !sdest) {
+      sessionStorage.setItem('hgconsole', ssrc);
+      if (sessionStorage.getItem('hgconsole')) sessionStorage.removeItem('hgkonsol');
+    } else if (ssrc && sdest) {
+      sessionStorage.removeItem('hgkonsol');
     }
-    sessionStorage.removeItem('hgkonsol');
   } catch (e) {}
   try {
     var t = localStorage.getItem('hgconsole-tab');
@@ -6314,6 +6791,7 @@ function start() {
   var de = document.documentElement;
   if (!de) { document.addEventListener('DOMContentLoaded', start); return; }
   try { migrateV1(); } catch (e) {}
+  try { bindStorageSync(); } catch (e) {}
   var off = false;
   try { off = sessionStorage.getItem(OFF_KEY) === OFF_VAL; } catch (e) {}
   try {
