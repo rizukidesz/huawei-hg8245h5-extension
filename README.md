@@ -1,6 +1,6 @@
 # HG8245H5 Console (extension)
 
-![version](https://img.shields.io/badge/version-0.1.1-blue)
+![version](https://img.shields.io/badge/version-0.1.2-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![mv3](https://img.shields.io/badge/manifest-MV3-orange)
 
@@ -28,6 +28,10 @@ example `http://192.168.100.1`) and the console loads automatically.
 Not in the Chrome Web Store yet. Publishing needs a paid developer
 account, which is not in the budget right now. If you can help with that,
 open an issue.
+
+Release zips carry an allowlist only. Extension: `manifest.json` plus
+`background/`, `content/`, `icons/`, `options/`, `popup/`, `shared/`.
+Server: `server.js`, `run.cmd`.
 
 ## Extension vs userscript
 
@@ -70,17 +74,21 @@ defaults. Removing an origin unregisters it and drops the permission.
 
 ## Server
 
-The optional bridge is unchanged from the userscript edition: read-only
-Telnet (WAP CLI) and a speed test measured from the PC. It lives in the
-`server` folder. Double-click `run.cmd` (Node 18+ required, once per
-boot) and keep its window open while you use those features.
+The optional bridge started from the userscript edition, minus the
+static file server, LAN URLs, and loader PIN. It keeps read-only Telnet
+(WAP CLI) and a speed test measured from the PC, adds a JSON status
+probe on `/`, still binds to loopback only, and refuses to boot below
+Node 18. It lives in the `server` folder. Double-click `run.cmd` (Node
+18+ required, once per boot) and keep its window open while you use
+those features.
 
 The port is fixed at `18745`. The popup pings `http://127.0.0.1:18745/`
-and treats it as running only when the JSON reply has ok true; anything
-else means the server is down. The Telnet bridge and speed test only
-work when the router page is open over http, not https. POST bridges
-keep their JSON plus origin checks, and content scripts pass them like
-the userscript does because they run on the router origin.
+and treats it as running only when the JSON reply has ok true and a
+matching version; anything else means the server is down or foreign.
+Telnet bridge and console-server measurement need http; the in-browser
+speed test also runs on https. POST bridges keep their JSON plus origin
+checks, and content scripts pass them like the userscript does because
+they run on the router origin.
 
 ## Security
 
@@ -102,14 +110,14 @@ the userscript does because they run on the router origin.
 
 - Credentials and router data stay between the browser, the router, and
   (when used) the local server on your own PC.
-- Two features reach the internet. The speed test measures against
+- Three features reach the internet. The speed test measures against
   Cloudflare (`speed.cloudflare.com`, with jsDelivr as a fallback), and
   only when started. On boot (and whenever the overview needs it) the
   console looks up the public IP via `ipapi.co` (fallback `api.ipify.org`)
-  to show it next to the WAN IP; the Re-check button repeats it. Those
-  services see the public IP, but no router data is sent.
-- The About tab asks `api.github.com` for the latest release tag to show
-  an update banner. The request carries no router data.
+  to show it next to the WAN IP; the Re-check button repeats it. The
+  About tab asks `api.github.com` for the latest release tag to show an
+  update banner. Those services see the public IP, but no router data
+  is sent.
 
 ## Roadmap
 
@@ -131,7 +139,7 @@ secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.1.1.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.1.2.
 
 ## File map
 
@@ -146,7 +154,7 @@ All notable changes live in `CHANGELOG.md`. Latest release: 0.1.1.
 
 ## Server endpoints
 
-`server.js` serves static files plus two JSON bridges (POST):
+`server.js` serves one JSON status probe plus two JSON bridges (POST):
 
 | Method | Path | Purpose |
 | ------ | ---- | ------- |

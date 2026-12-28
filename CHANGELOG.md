@@ -6,6 +6,39 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.1.2] - 2026-12-28
+
+Shell, content, and docs fixes.
+
+### Shell
+
+- Shared origin module (`shared/origin-check.js`) for presets and
+  private-host checks; service worker and options page import it.
+- Options page re-checks duplicates after the permission grant, shows
+  per-origin revoke status, and restores the prior register on failure.
+- Popup compares server and extension versions, detects foreign
+  answers on port 18745, and opens the first custom origin.
+- Service worker logs restore failures and re-registers on start.
+
+### Content
+
+- Parsers reject `__proto__` keys, skip truncated calls, accept
+  single-quoted codes, and read quoted or bare values.
+- WAN, optic, SNTP, UPnP, NAP, MAC, and ARP parsing hardened;
+  firewall writes always re-read state first.
+- Profile apply verifies each step with read-back; UPnP reports
+  partial main/slave results honestly.
+- DNS rejects `0.0.0.0` and `255.255.255.255`; MAC accepts `-` input.
+- Same-tab reloads when unloaded; command palette restores focus.
+
+### Docs
+
+- Server section lists the delta from the userscript edition.
+- Privacy counts three internet features in one list.
+- Release zips allowlist extension and server files.
+- Telnet bridge and console-server measurement need http; the
+  in-browser speed test also runs on https.
+
 ## [0.1.1] - 2026-12-28
 
 Security, content, and shell fixes.

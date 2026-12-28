@@ -1,4 +1,4 @@
-// HG8245H5 Console 0.1.1, extension content script. Port of console.user.js without the userscript header.
+// HG8245H5 Console 0.1.2, extension content script. Port of console.user.js without the userscript header.
 (function () {
 'use strict';
 
@@ -63,7 +63,7 @@ var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
 var OFF_KEY = 'hgconsole';
 var OFF_VAL = 'off2';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.1.1';
+var CONSOLE_VER = '0.1.2';
 var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
 var WAN_SRC = null;
 var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];
@@ -206,6 +206,7 @@ function extractCalls(src, name) {
       }
       j++;
     }
+    if (depth > 0) break;
     out.push(src.slice(i + tag.length, j - 1));
     at = j;
   }
@@ -217,8 +218,12 @@ function callArgs(src, name) {
   });
 }
 function jsVar(src, name) {
-  var m = new RegExp("var " + name + "\\s*=\\s*['\"]([^'\"]*)['\"]").exec(src || '');
-  return m ? m[1] : '';
+  var re = new RegExp("var " + name + "\\s*=\\s*(?:'([^']*)'|\"([^\"]*)\"|([^;\\s]+))", "g");
+  var s = src || '', m, last = '';
+  while ((m = re.exec(s)) !== null) {
+    last = m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : (m[3] || ''));
+  }
+  return last;
 }
 var WAN_SERVICES = ['INTERNET', 'VOICE', 'IPTV', 'MANAGEMENT', 'TR069', 'MOBILE BACKUP'];
 function wanService(a, indexed) {
@@ -250,7 +255,7 @@ function parseDevices(src) {
   });
   var idx = {}, ded = [];
   out.forEach(function (d) {
-    if (!(d.mac in idx)) { idx[d.mac] = ded.length; ded.push(d); }
+    if (!Object.prototype.hasOwnProperty.call(idx, d.mac)) { idx[d.mac] = ded.length; ded.push(d); }
     else if (d.online && !ded[idx[d.mac]].online) ded[idx[d.mac]] = d;
   });
   return ded;
@@ -336,7 +341,7 @@ function parseWan(src) {
     if (a.length < 24) return;
     var s = shift(a);
     var ips = a.filter(function (v) {
-      return /^\d{1,3}(\.\d{1,3}){3}$/.test(v) && v !== '0.0.0.0' && v.indexOf('255.') !== 0;
+      return validIp(v) && v !== '0.0.0.0' && v.indexOf('255.') !== 0;
     });
     var user = null;
     a.forEach(function (v) { if (v.indexOf('@') >= 0) user = v; });
@@ -358,7 +363,7 @@ function parseWan(src) {
     if (a.length < 24) return;
     var s = shift(a);
     var ips = a.filter(function (v) {
-      return /^\d{1,3}(\.\d{1,3}){3}$/.test(v) && v !== '0.0.0.0' && v.indexOf('255.') !== 0;
+      return validIp(v) && v !== '0.0.0.0' && v.indexOf('255.') !== 0;
     });
     var user = null;
     a.forEach(function (v) { if (v.indexOf('@') >= 0) user = v; });
@@ -394,7 +399,8 @@ function parseOptic(src) {
   var calls = callArgs(src, 'stOpticInfo');
   if (calls.length && calls[0].length >= 6) {
     var a = calls[0];
-    var v1 = a[1] || '';
+    var v1raw = a[1] || '';
+    var v1 = (v1raw === '-' || v1raw === 'N/A') ? '' : v1raw;
     var gen2 = a.length >= 16 && (v1 === '' || (!/^-?\d/.test(v1) && /[a-zA-Z]/.test(v1)));
     var i = gen2 ? 1 : 0;
     if (gen2) o.status = (a[1] || '').trim();
@@ -405,7 +411,10 @@ function parseOptic(src) {
     o.date = (a[i + 10] || '').trim(); o.txwl = (a[i + 11] || '').trim();
     o.rxwl = (a[i + 12] || '').trim(); o.range = (a[i + 13] || '').trim();
     o.los = (a[i + 14] || '').trim();
-    if (!gen2) o.status = o.los === '0' ? 'Up' : (o.rx !== '' ? 'Up' : '');
+    if (!gen2) {
+      var rxNum = /^-?\d+(\.\d+)?/.test((o.rx || '').trim());
+      o.status = o.los === '0' ? 'Up' : (rxNum ? 'Up' : '');
+    }
   }
   o.linkTime = jsVar(src, 'LinkTime');
   var tx = jsVar(src, 'PONTxPackets') || (/GetPONTxPackets\(\)\s*\{[^}]*return\s*'(\d+)'/.exec(src || '') || [])[1];
@@ -430,10 +439,11 @@ function parseSysInfo(src) {
   return s;
 }
 function parseEth(src) {
-  var ports = {};
+  var ports = Object.create(null);
   callArgs(src, 'GEInfo').forEach(function (a) {
     if (!a[0]) return;
     var port = String(a[0]).split('.').pop();
+    if (port === '__proto__') return;
     var e = ports[port] || { port: port };
     if (a.length <= 4) {
       e.mode = a[1] === '1' ? 'Full' : (a[1] === '0' ? 'Half' : '');
@@ -451,6 +461,7 @@ function parseEth(src) {
   callArgs(src, 'LANStats').forEach(function (a) {
     if (!a[0]) return;
     var port = String(a[0]).split('.').pop();
+    if (port === '__proto__') return;
     var e = ports[port] || { port: port };
     if (a.length >= 13) {
       e.txP = parseInt(a[1], 10) || 0; e.txB = parseInt(a[3], 10) || 0;
@@ -479,10 +490,11 @@ function parseWlanInfo(src) {
   };
 }
 function parseWlanStats(src) {
-  var map = {};
+  var map = Object.create(null);
   callArgs(src, 'stPacketInfo').forEach(function (a) {
     if (!a[0]) return;
     var inst = String(a[0]).split('.').pop();
+    if (inst === '__proto__') return;
     var e = map[inst] || { inst: inst };
     e.txB = parseInt(a[1], 10) || 0; e.txP = parseInt(a[2], 10) || 0;
     e.rxB = parseInt(a[3], 10) || 0; e.rxP = parseInt(a[4], 10) || 0;
@@ -492,6 +504,7 @@ function parseWlanStats(src) {
     if (!a[0]) return;
     var parts = String(a[0]).split('.');
     var inst = parts[parts.length - 2] || '';
+    if (inst === '__proto__') return;
     var e = map[inst] || { inst: inst };
     e.txE = parseInt(a[1], 10) || 0; e.rxE = parseInt(a[2], 10) || 0;
     e.txD = parseInt(a[3], 10) || 0; e.rxD = parseInt(a[4], 10) || 0;
@@ -523,7 +536,7 @@ function parseStaList(src) {
 function parseNapList(src) {
   var out = [];
   callArgs(src, 'stNeighbourAP').forEach(function (a) {
-    if (a.length < 12 || !a[1]) return;
+    if (a.length < 10 || !a[1]) return;
     out.push({
       ssid: a[1] || '', mac: (a[2] || '').toUpperCase(), type: a[3] || '', channel: a[4] || '',
       rssi: a[5] || '', noise: a[6] || '', dtim: a[7] || '', beacon: a[8] || '',
@@ -533,9 +546,12 @@ function parseNapList(src) {
   return out;
 }
 function parseMacFilter(src) {
-  var list = [];
+  var list = [], seen = Object.create(null);
   callArgs(src, 'stMacFilter').forEach(function (a) {
-    if (a.length >= 2 && a[0]) list.push({ domain: a[0], mac: (a[1] || '').toUpperCase(), alias: a[2] || '' });
+    if (a.length < 2 || !a[0]) return;
+    if (a[0] === '__proto__' || seen[a[0]]) return;
+    seen[a[0]] = 1;
+    list.push({ domain: a[0], mac: (a[1] || '').toUpperCase(), alias: a[2] || '' });
   });
   var wl = jsVar(src, 'WhiteList') || ((/var WhiteList\s*=\s*['"]?(\d)/.exec(src || '') || [])[1] || '');
   return { list: list, whitelist: wl === '1' };
@@ -564,11 +580,12 @@ function parseDmz(src) {
 function parseSelfTest(src) {
   var labels = ['SD5113', 'WiFi', 'ExtLsw', 'Codec', 'Optics'];
   var out = [];
-  callArgs(src, 'SelfTestResultClass').forEach(function (a) {
-    for (var i = 1; i < a.length && i <= 8; i++) {
-      out.push({ name: labels[i - 1] || ('Item ' + i), value: a[i] || '' });
-    }
-  });
+  var calls = callArgs(src, 'SelfTestResultClass');
+  if (!calls.length) return out;
+  var a = calls[0];
+  for (var i = 1; i < a.length && i <= 8; i++) {
+    out.push({ name: labels[i - 1] || ('Item ' + i), value: a[i] || '' });
+  }
   return out;
 }
 function parseOntState(src) {
@@ -595,11 +612,12 @@ function parseFirewall(src) {
 function parseAlg(src) {
   var names = ['FTP', 'TFTP', 'H323', 'PPTP', 'L2TP', 'IPSec', 'SIP', 'RTSP', 'RTCP'];
   var out = [];
-  callArgs(src, 'stAlg').forEach(function (a) {
-    for (var i = 1; i < a.length && i <= names.length; i++) {
-      out.push({ name: names[i - 1], on: a[i] === '1' });
-    }
-  });
+  var calls = callArgs(src, 'stAlg');
+  if (!calls.length) return out;
+  var a = calls[0];
+  for (var i = 1; i < a.length && i <= names.length; i++) {
+    out.push({ name: names[i - 1], on: a[i] === '1' });
+  }
   return out;
 }
 function parseTr069(src) {
@@ -715,7 +733,7 @@ function parseLoginVars(src) {
   return { fail: jsVar(src, 'FailStat'), times: jsVar(src, 'LoginTimes'), lockLeft: jsVar(src, 'LockLeftTime'), model: jsVar(src, 'ProductName') };
 }
 function parseErrCode(src) {
-  var m = /ErrCode\s*=\s*"([^"]+)"/.exec(src || '');
+  var m = /ErrCode\s*=\s*["']([^"']+)["']/.exec(src || '');
   if (m) return m[1];
   m = /"result"\s*:\s*(\d+)/.exec(src || '');
   if (m) return m[1] === '0' ? '0x0' : '0x' + m[1];
@@ -805,7 +823,7 @@ function parseUpnp(src) {
   var main = jsVar(src, 'enblMainUpnp'), slv = jsVar(src, 'enblSlvUpnp');
   var maps = callArgs(src, 'stUpnpPortMapping').length;
   if (main === '' && slv === '' && !maps) return null;
-  return { main: main === '1', slv: slv === '1', maps: maps };
+  return { main: main === '1', slv: slv === '1', maps: maps, hasMain: main !== '', hasSlv: slv !== '' };
 }
 function parseOntAuth(src) {
   function inp(name) {
@@ -819,7 +837,7 @@ function parseOntAuth(src) {
 }
 function parseSntp(src) {
   var calls = callArgs(src, 'stTimeInfo');
-  if (!calls.length || calls[0].length < 9) return null;
+  if (!calls.length || calls[0].length < 6) return null;
   var a = calls[0];
   return {
     domain: a[0] || '', enabled: a[1] === '1', ntp1: a[2] || '', ntp2: a[3] || '',
@@ -845,6 +863,7 @@ function parseUsers(src) {
   return out;
 }
 function parseRepeater(src) {
+  // shortcut: no flag index proven in reviewed code; heuristic kept until hardware confirms the layout
   var calls = callArgs(src, 'stRepeaterInfo');
   if (!calls.length) return null;
   var a = calls[0];
@@ -870,7 +889,7 @@ function parseWps(src) {
   return map;
 }
 function cfgAttr(tag, name) {
-  var m = new RegExp(name + '\\s*=\\s*"([^"]*)"').exec(tag);
+  var m = new RegExp('(?:\\s|")' + name + '\\s*=\\s*"([^"]*)"').exec(tag);
   return m ? m[1] : '';
 }
 function xmlUnesc(s) {
@@ -1672,13 +1691,10 @@ async function delPortMap(domain) {
   return cgiWrite('/html/bbsp/portmapping/del.cgi?RequestFile=' + PORTMAP_PAGE, p);
 }
 async function setFirewall(level) {
-  var fwState = (S.firewallFull && typeof S.firewallFull.enabled === 'boolean') ? S.firewallFull : null;
-  if (!fwState) {
-    var fresh = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
-    if (!fresh || typeof fresh.enabled !== 'boolean') throw new Error('firewall-unreadable');
-    S.firewallFull = fresh;
-    fwState = fresh;
-  }
+  var fresh = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
+  if (!fresh || typeof fresh.enabled !== 'boolean') throw new Error('firewall-unreadable');
+  S.firewallFull = fresh;
+  var fwState = fresh;
   var token = '';
   try { token = await pageToken(FIREWALL_PAGE); }
   catch (e) { rethrowExpired(e); }
@@ -1759,7 +1775,11 @@ async function setUpnp(enable) {
   if (!token2) throw new Error('no token');
   var r2 = await cgiWrite('/html/bbsp/upnp/set.cgi?x=InternetGatewayDevice.X_HW_SlvUPnP&RequestFile=' + UPNP_PAGE,
     { 'x.Enable': en, 'x.X_HW_Token': token2 });
-  if (!r1.ok && r1.code !== 'unknown') return r1;
+  var r1fail = !r1.ok && r1.code !== 'unknown';
+  var r2fail = !r2.ok && r2.code !== 'unknown';
+  if (r1.ok && r2.ok) return r2;
+  if ((r1.ok && r2fail) || (r1fail && r2.ok)) return { ok: false, code: 'partial', raw: '' };
+  if (r1fail) return r1;
   return r2;
 }
 function captureSettings() {
@@ -1937,7 +1957,7 @@ var CSS = [
   '.sig i.f{background:var(--acc)}.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:7px}.sig i:nth-child(3){height:10px}.sig i:nth-child(4){height:13px}',
   'table.grid{width:100%;border-collapse:collapse;font-size:14px}',
   'table.grid th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);font-weight:600;padding:9px 10px;border-bottom:1px solid var(--line)}',
-  'table.grid td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}',
+  'table.grid td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;min-width:0;word-break:break-word}',
   'table.grid tbody tr{transition:background-color .12s}',
   'table.grid tbody tr:hover{background:var(--panel2)}',
   'table.grid tr:last-child td{border-bottom:none}',
@@ -1950,7 +1970,7 @@ var CSS = [
   '.progress{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;overflow:hidden}',
   '.progress .bar{height:100%;background:var(--acc);width:0%;transition:width .2s}',
   '@media(max-width:900px){.shell{flex-direction:column;align-items:stretch}.side{width:auto;height:auto;position:static;border-right:none;border-bottom:1px solid var(--line);padding:12px}.s-brand{border-bottom:none;margin-bottom:0;padding-bottom:8px}.s-nav{display:flex;overflow-x:auto;gap:6px;padding-bottom:4px}.s-nav>div{display:contents}.s-group{display:none}.nav-btn{white-space:nowrap;border-radius:var(--r2)}.s-subs{display:none}.s-actions{flex-direction:row;flex-wrap:wrap}.s-actions .btn{width:auto}.wrap{padding:18px 15px 44px}.toolbar.subnav{display:flex}.btn.small{min-height:44px}}',
-  '@media(max-width:760px){.wifi-grid{grid-template-columns:1fr}.sys-grid{grid-template-columns:1fr}.search{margin-left:0;width:100%}table.grid thead{display:none}table.grid tr{display:block;border:1px solid var(--line);border-radius:var(--r2);margin-bottom:10px;padding:6px 4px}table.grid tbody tr:hover{background:transparent}table.grid td{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line)}table.grid td:last-child{border-bottom:none}table.grid td::before{content:attr(data-h);color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.5px}table.grid td:not([data-h])::before,table.grid td[data-h=""]::before{display:none}table.grid td[colspan]{display:block}}',
+  '@media(max-width:760px){.wifi-grid{grid-template-columns:1fr}.sys-grid{grid-template-columns:1fr}.search{margin-left:0;width:100%}table.grid thead{display:none}table.grid tr{display:block;border:1px solid var(--line);border-radius:var(--r2);margin-bottom:10px;padding:6px 4px}table.grid tbody tr:hover{background:transparent}table.grid td{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line)}table.grid td:last-child{border-bottom:none;justify-content:flex-end}table.grid td::before{content:attr(data-h);color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.5px}table.grid td:not([data-h])::before,table.grid td[data-h=""]::before{display:none}table.grid td[colspan]{display:block}}',
   '#hgconsole-palette{position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}',
   '.pal-box{width:100%;max-width:560px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;max-height:70vh;display:flex;flex-direction:column}',
   '.pal-input{border:none;border-bottom:1px solid var(--line);background:var(--panel);color:var(--txt);padding:14px 16px;font-size:16px;outline:none}',
@@ -2008,6 +2028,9 @@ function validIp(s) {
 }
 function validMac(s) {
   return /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(s || '');
+}
+function validDnsIp(s) {
+  return validIp(s) && s !== '0.0.0.0' && s !== '255.255.255.255';
 }
 function checkLanIp(ip) {
   if (!validIp(ip) || ip === '0.0.0.0' || ip.slice(-4) === '.255' || ip.slice(-2) === '.0') return 'Invalid IP format.';
@@ -3345,7 +3368,10 @@ function gaugeLoop() {
   requestAnimationFrame(gaugeLoop);
 }
 function switchTab(name) {
-  if (S.tab === name) return;
+  if (S.tab === name) {
+    if (!S.loaded[name]) loadTab(name);
+    return;
+  }
   if (name !== 'diagnostics' && S.speedRunning) { S.speedRunning = false; S.speedStopped = true; if (S.speedAbort) S.speedAbort(); }
   S.labRunning = false;
   S.labGen = (S.labGen || 0) + 1;
@@ -3490,7 +3516,8 @@ async function onSaveWifi(i, btn) {
         var merged = S.radios.map(function (x) { return idx[x.domain] || x; });
         vc.forEach(function (x) { if (!S.radios.some(function (y) { return y.domain === x.domain; })) merged.push(x); });
         S.radios = merged;
-        var authOk = vr.beaconType === r.beaconType && vr.authMode === r.authMode && vr.encModes === r.encModes;
+        var skipAuth = r.partial || vr.partial;
+        var authOk = skipAuth || (vr.beaconType === r.beaconType && vr.authMode === r.authMode && vr.encModes === r.encModes);
         var seen = vr.ssid === vals.ssid && vr.enabled === vals.enabled && vr.advertised === vals.advertised && authOk;
         msg.className = seen ? 'msg ok' : 'msg err';
         if (!seen) msg.textContent = 'The router replied OK but the values do not match yet. Reload and check.';
@@ -3572,7 +3599,7 @@ async function onDelMac(domain, btn) {
 async function onAddDhcp() {
   var macEl = document.getElementById('dhcp-mac'), ipEl = document.getElementById('dhcp-ip');
   var msg = document.getElementById('dhcp-msg');
-  var mac = (macEl.value || '').trim().toUpperCase(), ip = (ipEl.value || '').trim();
+  var mac = (macEl.value || '').trim().replace(/-/g, ':').toUpperCase(), ip = (ipEl.value || '').trim();
   if (!validMac(mac)) { msg.className = 'msg err'; msg.textContent = 'Invalid MAC format. Example AA:BB:CC:DD:EE:FF.'; return; }
   var ipErr = checkLanIp(ip);
   if (ipErr) { msg.className = 'msg err'; msg.textContent = ipErr; return; }
@@ -3709,16 +3736,18 @@ async function onArpRun() {
   var interval = (document.getElementById('arp-interval').value || '').trim();
   var repeat = (document.getElementById('arp-repeat').value || '').trim();
   var wan = document.getElementById('arp-wan').value;
+  var wantEnable = document.getElementById('arp-enable').checked;
   if (!/^\d+$/.test(interval) || !/^\d+$/.test(repeat)) { msg.className = 'msg err'; msg.textContent = 'Interval and repeat must be numbers.'; return; }
   if (!wan) { msg.className = 'msg err'; msg.textContent = 'Select a WAN.'; return; }
   msg.className = 'msg'; msg.textContent = 'Running…';
   try {
-    var res = await runArpPing({ enable: document.getElementById('arp-enable').checked, wan: wan, interval: interval, repeat: repeat });
+    var res = await runArpPing({ enable: wantEnable, wan: wan, interval: interval, repeat: repeat });
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(ARPPING_PAGE, 'ArpPingItem', parseArpPing).catch(rethrowExpired);
     if (!check) throw new Error('verify-unreadable');
-    var lastArp = check.length ? check[check.length - 1] : null;
-    var seen = !!lastArp && lastArp.interval === interval && lastArp.repeat === repeat && String(lastArp.wan || lastArp.iface || '') === String(wan);
+    var seen = check.some(function (e) {
+      return e.interval === interval && e.repeat === repeat && String(e.wan || e.iface || '') === String(wan) && !!e.enabled === !!wantEnable;
+    });
     S.arp = check;
     snapTab(S.tab);
     render();
@@ -3738,6 +3767,7 @@ async function onSntpSave() {
     ntp1: ntpVal(1), ntp2: ntpVal(2), ntp3: val('sntp-ntp3'), ntp4: val('sntp-ntp4'), wan: val('sntp-wan')
   };
   if (![v.ntp1, v.ntp2, v.ntp3, v.ntp4].every(validHost)) { msg.className = 'msg err'; msg.textContent = 'Invalid NTP server format.'; return; }
+  if (v.enable && ![v.ntp1, v.ntp2, v.ntp3, v.ntp4].some(function (x) { return !!x; })) { msg.className = 'msg err'; msg.textContent = 'Enable needs at least one NTP server.'; return; }
   if (!v.wan) { msg.className = 'msg err'; msg.textContent = 'Select a WAN for SNTP.'; return; }
   if (!confirm('Save SNTP? A wrong clock corrupts log timestamps and DHCP.')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
@@ -4369,7 +4399,7 @@ async function onTopoQuery() {
 }
 async function doSetDns(dns1, dns2) {
   var msg = document.getElementById('dns-msg');
-  if (!validIp(dns1) || (dns2 && !validIp(dns2))) {
+  if (!validDnsIp(dns1) || (dns2 && !validDnsIp(dns2))) {
     msg.className = 'msg err'; msg.textContent = 'Invalid DNS format.'; return;
   }
   msg.className = 'msg'; msg.textContent = 'Saving…';
@@ -4655,7 +4685,7 @@ async function onWlanAdvSave(band, btn) {
 }
 async function onParentalAdd() {
   var msg = document.getElementById('parental-msg');
-  var mac = (document.getElementById('parental-mac').value || '').trim().toUpperCase();
+  var mac = (document.getElementById('parental-mac').value || '').trim().replace(/-/g, ':').toUpperCase();
   var desc = (document.getElementById('parental-desc').value || '').trim();
   var tpl = document.getElementById('parental-tpl').value;
   if (!validMac(mac)) { msg.className = 'msg err'; msg.textContent = 'Invalid MAC format.'; return; }
@@ -4789,7 +4819,9 @@ async function onUpnpToggle() {
     if (!res.ok && res.code !== 'unknown') throw new Error(res.code);
     var check = await verifyRead(UPNP_PAGE, 'enblMainUpnp', parseUpnp).catch(rethrowExpired);
     if (!check) throw new Error('verify-unreadable');
-    var seen = check.main === target && check.slv === target;
+    var mainOk = !check.hasMain || check.main === target;
+    var slvOk = !check.hasSlv || check.slv === target;
+    var seen = (check.hasMain || check.hasSlv) && mainOk && slvOk;
     S.upnp = check;
     snapTab(S.tab);
     render();
@@ -4801,7 +4833,10 @@ async function onUpnpToggle() {
   } catch (e) {
     if (e && e.expired) return boot(true);
     var m3 = document.getElementById('upnp-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) {
+      if (e.message === 'partial') { m3.className = 'msg err'; m3.textContent = 'UPnP partially applied. Main and slave differ. Reload and check.'; }
+      else { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    }
   }
 }
 async function setAcl(telnetLan, telnetWifi) {
@@ -4854,8 +4889,8 @@ async function onAclToggle(which) {
 }
 function validProfile(p) {
   if (!p || !plainObj(p) || !p.name || !p.at) return false;
-  if (p.dns && !(Array.isArray(p.dns) && validIp(p.dns[0] || '') && (!p.dns[1] || validIp(p.dns[1])))) return false;
-  if (p.dhcp && !(plainObj(p.dhcp) && validIp(p.dhcp.gw || '') && validIp(p.dhcp.mask || '') && validIp(p.dhcp.start || '') && validIp(p.dhcp.end || '') && /^\d+$/.test(String(p.dhcp.lease || '')) && validIp(p.dhcp.dns1 || (p.dns && p.dns[0]) || '0.0.0.0'))) return false;
+  if (p.dns && !(Array.isArray(p.dns) && validDnsIp(p.dns[0] || '') && (!p.dns[1] || validDnsIp(p.dns[1])))) return false;
+  if (p.dhcp && !(plainObj(p.dhcp) && typeof p.dhcp.enable === 'boolean' && validIp(p.dhcp.gw || '') && validIp(p.dhcp.mask || '') && validIp(p.dhcp.start || '') && validIp(p.dhcp.end || '') && /^\d+$/.test(String(p.dhcp.lease || '')) && validDnsIp(p.dhcp.dns1 || ''))) return false;
   if (p.firewall && !(plainObj(p.firewall) && typeof p.firewall.level === 'string' && p.firewall.level)) return false;
   if (p.upnp && !(plainObj(p.upnp) && typeof p.upnp.on === 'boolean')) return false;
   if (p.wlanAdv) {
@@ -4892,28 +4927,62 @@ async function onProfileApply(i, btn) {
   if (!confirm('Apply profile "' + p.name + '"? DNS, DHCP, firewall, UPnP, WLAN advanced get overwritten.')) return;
   btn.disabled = true;
   var done = [], fail = [];
-  async function step(label, fn) {
+  async function step(label, setFn, verifyFn) {
     try {
-      var r = await fn();
-      if (r && r.ok === false) fail.push(label + ' (' + r.code + ')');
-      else done.push(label);
+      var r = await setFn();
+      if (r && r.ok === false && r.code !== 'unknown') { fail.push(label + ' (' + r.code + ')'); return; }
+      if (verifyFn) {
+        var ok = false;
+        try {
+          ok = await verifyFn();
+        } catch (e) {
+          if (e && e.expired) throw e;
+          ok = false;
+        }
+        if (!ok) { fail.push(label + ' (not verified)'); return; }
+      }
+      done.push(label);
     } catch (e) {
       if (e && e.expired) throw e;
-      fail.push(label);
+      fail.push(label + ' (' + (e.message || 'network') + ')');
     }
   }
   msg.className = 'msg'; msg.textContent = 'Applying…';
   try {
     var dnsSrc = p.dns || (p.dhcp ? [p.dhcp.dns1, p.dhcp.dns2] : null);
-    if (dnsSrc && !validIp(dnsSrc[0] || '')) dnsSrc = null;
-    if (dnsSrc) await step('DNS', function () { return setDns(dnsSrc[0], dnsSrc[1]); });
-    if (p.dhcp) await step('DHCP', function () {
-      var d = Object.assign({}, p.dhcp);
-      if (dnsSrc) { d.dns1 = dnsSrc[0]; d.dns2 = dnsSrc[1]; }
-      return setDhcpSrv(d);
+    if (dnsSrc && !validDnsIp(dnsSrc[0] || '')) dnsSrc = null;
+    if (dnsSrc) await step('DNS', function () { return setDns(dnsSrc[0], dnsSrc[1]); }, async function () {
+      var c = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
+      if (!c) return false;
+      S.dhcpSrvFull = c;
+      return c.dns1 === dnsSrc[0] && (c.dns2 || '') === (dnsSrc[1] || '');
     });
-    if (p.firewall) await step('Firewall', function () { return setFirewall(p.firewall.level); });
-    if (p.upnp) await step('UPnP', function () { return setUpnp(p.upnp.on); });
+    if (p.dhcp) {
+      var dd = Object.assign({}, p.dhcp);
+      if (dnsSrc) { dd.dns1 = dnsSrc[0]; dd.dns2 = dnsSrc[1]; }
+      await step('DHCP', function () { return setDhcpSrv(dd); }, async function () {
+        var c = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
+        if (!c) return false;
+        S.dhcpSrvFull = c;
+        return c.start === dd.start && c.end === dd.end && c.gw === dd.gw && c.mask === dd.mask &&
+          String(c.enabled || '') === (dd.enable ? '1' : '0') && String(c.lease || '') === String(dd.lease) &&
+          String(c.dns1 || '') === String(dd.dns1) && String(c.dns2 || '') === String(dd.dns2 || '');
+      });
+    }
+    if (p.firewall) await step('Firewall', function () { return setFirewall(p.firewall.level); }, async function () {
+      var c = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
+      if (!c) return false;
+      S.firewallFull = c;
+      return c.level === p.firewall.level;
+    });
+    if (p.upnp) await step('UPnP', function () { return setUpnp(p.upnp.on); }, async function () {
+      var c = await verifyRead(UPNP_PAGE, 'enblMainUpnp', parseUpnp).catch(rethrowExpired);
+      if (!c) return false;
+      S.upnp = c;
+      var mOk = !c.hasMain || c.main === p.upnp.on;
+      var sOk = !c.hasSlv || c.slv === p.upnp.on;
+      return (c.hasMain || c.hasSlv) && mOk && sOk;
+    });
     if (p.wlanAdv) {
       var bands = Object.keys(p.wlanAdv);
       for (var b = 0; b < bands.length; b++) {
@@ -4923,11 +4992,21 @@ async function onProfileApply(i, btn) {
         var want = band === '2G' ? '2.4G' : '5G';
         var r = S.radios.filter(function (x) { return x.band === want; })[0];
         if (!r) { fail.push('WLAN ' + band + ' (radio missing)'); continue; }
+        var wVals = {
+          channel: v.autoch ? '0' : v.channel, autoch: v.autoch, ht20: v.ht20,
+          power: v.power, standard: v.standard, regdom: v.regdom
+        };
+        var wDomain = r.domain, wBand = band;
         await step('WLAN ' + band, function () {
-          return setWlanAdv(r.domain, band === '2G' ? '1' : '2', {
-            channel: v.autoch ? '0' : v.channel, autoch: v.autoch, ht20: v.ht20,
-            power: v.power, standard: v.standard, regdom: v.regdom
-          });
+          return setWlanAdv(wDomain, wBand === '2G' ? '1' : '2', wVals);
+        }, async function () {
+          var vc = await verifyRead(WLANADV_PAGE + '?' + wBand, 'stWlanWifi', parseWlanAdv).catch(rethrowExpired);
+          var vr = vc ? vc.filter(function (x) { return x.domain === wDomain; })[0] || null : null;
+          if (vr) S.wlanAdv[wBand] = vr;
+          if (!vr) return false;
+          var chanOk = wVals.autoch || String(vr.channel) === String(wVals.channel);
+          return chanOk && String(vr.regdom) === String(wVals.regdom) && String(vr.power) === String(wVals.power) &&
+            !!vr.autoch === !!wVals.autoch && String(vr.ht20) === String(wVals.ht20);
         });
       }
     }
@@ -4936,7 +5015,7 @@ async function onProfileApply(i, btn) {
     var m2 = document.getElementById('prof-msg');
     if (m2) {
       m2.className = fail.length ? 'msg err' : 'msg ok';
-      m2.textContent = 'Done. Applied: ' + (done.join(', ') || '-') + (fail.length ? '. Failed: ' + fail.join(', ') : '') + '. Applied steps lack read-back verification.';
+      m2.textContent = 'Done. Applied: ' + (done.join(', ') || '-') + (fail.length ? '. Failed: ' + fail.join(', ') : '') + '.';
     }
   } catch (e) {
     if (e && e.expired) return boot(true);
@@ -6037,14 +6116,12 @@ async function boot(rel) {
     clearInterval(reloadTimer);
     reloadTimer = setInterval(function () {
       if (document.hidden || saving || S.tab !== 'overview') return;
-      loadDevices().then(function () { checkWanNotif(); snapTab(S.tab); S.updated = now(); render(); restoreTab(S.tab); }).catch(function (e) { if (e && e.expired) boot(true); });
+      loadDevices().then(function () { return loadWan(); }).then(function () { checkWanNotif(); snapTab(S.tab); S.updated = now(); render(); restoreTab(S.tab); }).catch(function (e) { if (e && e.expired) boot(true); });
     }, RELOAD_MS);
     clearInterval(availTimer);
     availTimer = setInterval(function () {
       if (document.hidden) return;
-      if (S.tab !== 'overview') {
-        loadWan().then(function () { return loadSys(); }).then(function () { availTick(false); }).catch(function (e) { if (e && e.expired) boot(true); });
-      } else availTick(false);
+      loadWan().then(function () { return loadSys(); }).then(function () { availTick(false); }).catch(function (e) { if (e && e.expired) boot(true); });
     }, 5 * 60 * 1000);
   } finally {
     booting = false;
@@ -6067,7 +6144,7 @@ function onNotifToggle() {
     else { var m = document.getElementById('notif-msg'); if (m) { m.className = 'msg err'; m.textContent = 'The browser denied notification permission.'; } }
   });
 }
-var paletteOpen = false, paletteSel = 0, paletteFiltered = [];
+var paletteOpen = false, paletteSel = 0, paletteFiltered = [], paletteLastFocus = null;
 function paletteItems() {
   var names = {}; TABS.forEach(function (t) { names[t[0]] = t[1]; });
   var items = [];
@@ -6113,6 +6190,11 @@ function paletteTrap(e) {
 function openPalette() {
   if (paletteOpen) return;
   paletteOpen = true; paletteSel = 0;
+  try {
+    paletteLastFocus = document.activeElement;
+  } catch (e) {
+    paletteLastFocus = null;
+  }
   var ov = document.createElement('div');
   ov.id = 'hgconsole-palette';
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Find page');
@@ -6133,8 +6215,9 @@ function closePalette() {
   paletteOpen = false;
   var ov = document.getElementById('hgconsole-palette');
   if (ov) ov.remove();
-  var b = document.getElementById('btn-palette');
-  if (b) b.focus();
+  var target = paletteLastFocus && paletteLastFocus.isConnected ? paletteLastFocus : document.getElementById('btn-palette');
+  if (target && target.focus) target.focus();
+  paletteLastFocus = null;
 }
 function paletteGo(i) {
   var it = paletteFiltered[i];

@@ -1,37 +1,7 @@
-'use strict';
+import { PRESETS, isPrivateHost, validPrivateOrigin } from '../shared/origin-check.js';
 
 const STORE_KEY = 'customOrigins';
 const SCRIPT_ID = 'router-custom';
-const PRESETS = [
-  'http://192.168.100.1', 'https://192.168.100.1',
-  'http://192.168.18.1', 'https://192.168.18.1',
-  'http://192.168.1.1', 'https://192.168.1.1',
-  'http://192.168.0.1', 'https://192.168.0.1',
-  'http://192.168.3.1', 'https://192.168.3.1',
-  'http://10.0.0.1', 'https://10.0.0.1'
-];
-
-function isPrivateHost(h) {
-  h = String(h || '').toLowerCase();
-  if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (!m) return false;
-  const o = m.slice(1).map(Number);
-  if (o.some((x) => x > 255)) return false;
-  return (o[0] === 192 && o[1] === 168) || o[0] === 10 ||
-    (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
-    (o[0] === 127 && o[1] === 0 && o[2] === 0 && o[3] === 1);
-}
-
-function validOrigin(o) {
-  try {
-    const u = new URL(o);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    return u.origin;
-  } catch (e) {
-    return null;
-  }
-}
 
 function say(text, ok) {
   const el = document.getElementById('message');
@@ -40,29 +10,60 @@ function say(text, ok) {
 }
 
 async function loadOrigins() {
-  const { [STORE_KEY]: saved = [] } = await chrome.storage.local.get(STORE_KEY);
-  return saved.filter((o) => typeof o === 'string');
+  const stored = await chrome.storage.local.get(STORE_KEY);
+  const saved = stored[STORE_KEY];
+  return (Array.isArray(saved) ? saved : []).filter((o) => typeof o === 'string');
 }
 
 // Registration mirrors background/service-worker.js: at most one extra
 // content script, rebuilt from storage on every change.
 async function applyOrigins(origins) {
-  const valid = origins.map(validOrigin).filter((o) => o !== null);
+  const valid = origins.map(validPrivateOrigin).filter((o) => o !== null);
+  let previous = [];
   try {
-    await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
+    previous = await loadOrigins();
   } catch (e) {
-    // Not registered yet.
+    previous = [];
   }
-  if (valid.length > 0) {
-    await chrome.scripting.registerContentScripts([{
-      id: SCRIPT_ID,
-      matches: valid.map((o) => o + '/*'),
-      js: ['content/console.js'],
-      runAt: 'document_start',
-      allFrames: false
-    }]);
+  const prevValid = previous.map(validPrivateOrigin).filter((o) => o !== null);
+  try {
+    try {
+      await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
+    } catch (e) {
+      // Not registered yet.
+    }
+    if (valid.length > 0) {
+      await chrome.scripting.registerContentScripts([{
+        id: SCRIPT_ID,
+        matches: valid.map((o) => o + '/*'),
+        js: ['content/console.js'],
+        runAt: 'document_start',
+        allFrames: false
+      }]);
+    }
+    await chrome.storage.local.set({ [STORE_KEY]: valid });
+  } catch (e) {
+    try {
+      try {
+        await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
+      } catch (ignored) {
+        // Best effort only.
+      }
+      if (prevValid.length > 0) {
+        await chrome.scripting.registerContentScripts([{
+          id: SCRIPT_ID,
+          matches: prevValid.map((o) => o + '/*'),
+          js: ['content/console.js'],
+          runAt: 'document_start',
+          allFrames: false
+        }]);
+      }
+    } catch (ignored) {
+      // Best effort only.
+    }
+    throw e;
   }
-  await chrome.storage.local.set({ [STORE_KEY]: valid });
+  return valid;
 }
 
 function render(origins) {
@@ -73,16 +74,24 @@ function render(origins) {
     const li = document.createElement('li');
     const code = document.createElement('code');
     code.textContent = origin;
+    const status = document.createElement('span');
+    status.className = 'dim';
+    chrome.permissions.contains({ origins: [origin + '/*'] }).then((granted) => {
+      if (!granted) status.textContent = 'permission revoked, re-add';
+    }).catch(() => {});
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Remove';
     remove.setAttribute('aria-label', 'Remove ' + origin);
     remove.addEventListener('click', async () => {
+      remove.disabled = true;
       const next = (await loadOrigins()).filter((o) => o !== origin);
+      let applied;
       try {
-        await applyOrigins(next);
+        applied = await applyOrigins(next);
       } catch (e) {
         say('Could not remove that address. Try again.', false);
+        remove.disabled = false;
         return;
       }
       try {
@@ -90,10 +99,14 @@ function render(origins) {
       } catch (e) {
         // Permission stays granted; harmless.
       }
-      render(next);
+      const idx = Array.prototype.indexOf.call(list.children, li);
+      render(applied);
       say('Removed ' + origin + '.', true);
+      const btns = document.querySelectorAll('#custom button');
+      const target = btns[Math.min(idx, btns.length - 1)];
+      (target || document.getElementById('url')).focus();
     });
-    li.append(code, remove);
+    li.append(code, status, remove);
     list.append(li);
   });
 }
@@ -120,27 +133,38 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
     say(err instanceof TypeError ? 'That is not a valid address.' : err.message, false);
     return;
   }
-  const origins = await loadOrigins();
-  if (origins.includes(origin)) {
-    say('That address is already listed.', false);
-    return;
-  }
-  if (PRESETS.includes(origin)) {
-    say('That address is already covered by default.', false);
-    return;
-  }
   btn.disabled = true;
   try {
+    const origins = await loadOrigins();
+    if (origins.includes(origin)) {
+      say('That address is already listed.', false);
+      return;
+    }
+    if (PRESETS.includes(origin)) {
+      say('That address is already covered by default.', false);
+      return;
+    }
     const granted = await chrome.permissions.request({ origins: [origin + '/*'] });
     if (!granted) {
       say('Permission was not granted.', false);
       return;
     }
-    const next = [...origins, origin];
-    await applyOrigins(next);
-    render(next);
+    const fresh = await loadOrigins();
+    if (fresh.includes(origin)) {
+      say('That address is already listed.', false);
+      render(fresh);
+      return;
+    }
+    if (PRESETS.includes(origin)) {
+      say('That address is already covered by default.', false);
+      render(fresh);
+      return;
+    }
+    const applied = await applyOrigins([...fresh, origin]);
+    render(applied);
     input.value = '';
     say('Added ' + origin + '.', true);
+    document.getElementById('url').focus();
   } catch (err) {
     say('Could not add that address. Try again.', false);
   } finally {
@@ -148,4 +172,4 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
   }
 });
 
-loadOrigins().then(render);
+loadOrigins().then(render).catch(() => say('Could not load saved addresses. Reload the page.', false));

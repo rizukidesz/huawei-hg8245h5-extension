@@ -83,3 +83,7 @@ input:focus-visible {
 #message.err {
   color: #a4262c;
 }
+#custom .dim {
+  color: #a4262c;
+  font-size: 13px;
+}

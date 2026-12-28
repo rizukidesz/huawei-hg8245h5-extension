@@ -27,7 +27,7 @@
     private LAN IP of the router. Add each http/https variant separately.</p>
     <ul id="custom"></ul>
     <p id="empty">No other addresses yet.</p>
-    <form id="add-form">
+    <form id="add-form" novalidate>
       <label for="url">Router address</label>
       <input type="url" id="url" name="url" placeholder="http://192.168.1.1"
         inputmode="url" autocomplete="url" required>
@@ -40,11 +40,11 @@
     <h2 id="h-server">Local server</h2>
     <p>The optional bridge (read-only Telnet, speed test measured from the PC)
     listens on port <code>18745</code>. Start it with <code>run.cmd</code>
-    from the <code>server</code> folder, once per boot. The Telnet bridge and
-    speed test only work when the router page is open over http, not https.
-    Details are in the <code>README.md</code> file.</p>
+    from the <code>server</code> folder, once per boot. Telnet bridge and
+    console-server measurement need http; the in-browser speed test also
+    runs on https. Details are in the <code>README.md</code> file.</p>
   </section>
 </main>
-<script src="options.js"></script>
+<script type="module" src="options.js"></script>
 </body>
 </html>

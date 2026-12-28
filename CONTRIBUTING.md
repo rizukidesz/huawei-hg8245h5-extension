@@ -20,6 +20,12 @@ issues.
 - Never commit secrets: no serial numbers, password hashes, passwords, LAN
   captures, or unit notes. Bug reports must redact them too.
 
+## Release zips
+
+Extension zip: `manifest.json` plus `background/`, `content/`, `icons/`,
+`options/`, `popup/`, `shared/`. Server zip: `server.js`, `run.cmd`.
+Nothing else ships.
+
 ## Workflow
 
 1. Fork and branch from `main`.

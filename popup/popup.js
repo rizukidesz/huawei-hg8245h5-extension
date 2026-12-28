@@ -8,31 +8,50 @@ document.getElementById('version').textContent =
 
 async function checkServer() {
   const el = document.getElementById('server');
+  const manifestVer = chrome.runtime.getManifest().version;
   try {
     const res = await fetch(SERVER, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
     if (res.ok) {
+      let j = null;
       try {
-        const j = await res.json();
-        if (j && j.ok === true) {
+        j = await res.json();
+      } catch (e) {
+        j = null;
+      }
+      if (j && j.ok === true) {
+        if (j.version === manifestVer) {
           el.className = 'ok';
           el.textContent = 'Local server is running.';
           return;
         }
-      } catch (e) {}
+        el.className = 'down';
+        el.textContent = 'Server version ' + (j.version || 'unknown') + ' does not match extension ' + manifestVer + '. Restart run.cmd.';
+        return;
+      }
       el.className = 'down';
-      el.textContent = 'Console server is outdated. Restart run.cmd (Ctrl+C, double-click it again).';
+      el.textContent = 'Something else answers on port 18745. Stop it, then start run.cmd.';
       return;
     }
     el.className = 'down';
-    el.textContent = 'Local server is not running. Start it with run.cmd.';
+    el.textContent = 'Something else answers on port 18745. Stop it, then start run.cmd.';
   } catch (e) {
     el.className = 'down';
     el.textContent = 'Local server is not running. Start it with run.cmd.';
   }
 }
 
-document.getElementById('open').addEventListener('click', () => {
-  chrome.tabs.create({ url: DEFAULT_ROUTER });
+document.getElementById('open').addEventListener('click', async () => {
+  let url = DEFAULT_ROUTER;
+  try {
+    const stored = await chrome.storage.local.get('customOrigins');
+    const saved = stored.customOrigins;
+    if (Array.isArray(saved) && saved.length > 0 && typeof saved[0] === 'string' && saved[0]) {
+      url = saved[0];
+    }
+  } catch (e) {
+    // Fall through to default.
+  }
+  chrome.tabs.create({ url });
 });
 
 document.getElementById('options').addEventListener('click', (e) => {
