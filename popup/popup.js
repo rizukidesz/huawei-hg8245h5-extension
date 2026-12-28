@@ -63,4 +63,6 @@ document.getElementById('options').addEventListener('click', () => {
   chrome.runtime.openOptionsPage();
 });
 
+document.getElementById('recheck').addEventListener('click', checkServer);
+
 checkServer();

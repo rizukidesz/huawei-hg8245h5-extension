@@ -1,4 +1,4 @@
-// HG8245H5 Console 0.1.5, extension content script. Port of console.user.js without the userscript header.
+// HG8245H5 Console 0.1.6, extension content script. Port of console.user.js without the userscript header.
 (function () {
 'use strict';
 
@@ -61,7 +61,7 @@ var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
 var OFF_KEY = 'hgconsole';
 var OFF_VAL = 'off2';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.1.5';
+var CONSOLE_VER = '0.1.6';
 var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
 var WAN_SRC = null;
 var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];
@@ -1357,6 +1357,16 @@ function readErr(e) {
   var m = e && e.message ? String(e.message) : 'network';
   return m;
 }
+function userErr(msg) {
+  var m = String(msg == null ? 'network' : msg);
+  if (m === 'verify-unreadable') return 'Sent, but the result could not be verified. Reload data and check.';
+  if (m === 'no token') return 'Session token missing. Reload the console and try again.';
+  if (m === 'timeout') return 'The router took too long to answer. Try again.';
+  if (m.indexOf('http-') === 0) return 'The router answered with an error (' + m + '). Try again.';
+  if (m === 'bad config') return 'Not a valid config file. Pick a file exported by this console.';
+  if (m === 'network') return 'Connection to the router failed. Check the cable or WiFi to the router, then try again.';
+  return 'Failed (' + m + '). Try again.';
+}
 function readBody(resp, ms) {
   return Promise.race([
     resp.text(),
@@ -1943,18 +1953,22 @@ function captureSettings() {
   };
 }
 async function probePaths(paths) {
-  // shortcut: probe-then-write order needs device capture
+  var results = await Promise.all(paths.map(function (p) {
+    return fetchSmart(p).then(function (t) { return { t: t }; }, function (e) { return { e: e }; });
+  }));
+  var firstExpired = null;
   for (var i = 0; i < paths.length; i++) {
-    try {
-      var t = await fetchSmart(paths[i]);
-      var title = pageTitle(t);
-      if (t && t.length > 200 && !/404|not found/i.test(title) && t.indexOf('Waiting...') < 0) {
-        return { path: paths[i], title: title };
-      }
-    } catch (e) {
-      if (e && e.expired) throw e;
+    var r = results[i];
+    if (r.e) {
+      if (r.e && r.e.expired && !firstExpired) firstExpired = r.e;
+      continue;
+    }
+    var t = r.t, title = pageTitle(t);
+    if (t && t.length > 200 && !/404|not found/i.test(title) && t.indexOf('Waiting...') < 0) {
+      return { path: paths[i], title: title };
     }
   }
+  if (firstExpired) throw firstExpired;
   return null;
 }
 
@@ -1992,19 +2006,21 @@ function setTheme(p) {
   applyThemePref(p);
   var b = document.getElementById('btn-theme');
   if (b) b.innerHTML = themeLabel();
+  var st = document.getElementById('theme-status');
+  if (st) st.textContent = 'Theme: ' + p;
 }
 function cycleTheme() { var p = themePref(); setTheme(p === 'dark' ? 'light' : (p === 'light' ? 'auto' : 'dark')); }
 
 var CSS = [
-  ':root{--bg:#0e1216;--panel:#161c22;--panel2:#1e262e;--line:#2a343d;--cline:#6b7682;--txt:#e4ebf1;--dim:#93a0ab;--acc:#3ddc84;--acc2:#2fb26c;--acc-ink:#05271a;--warn:#e8b046;--bad:#ef5b52;--accbg:rgba(61,220,132,.13);--accline:rgba(61,220,132,.5);--warnbg:rgba(232,176,70,.12);--warnline:rgba(232,176,70,.5);--badline:rgba(239,91,82,.5);--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 26px rgba(0,0,0,.26);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--r:10px;--r2:7px;--r3:14px;}',
-  ':root[data-theme="light"]{--bg:#f4f6f8;--panel:#ffffff;--panel2:#eceff2;--line:#dde2e7;--cline:#7a8691;--txt:#18212a;--dim:#586673;--acc:#0f7a44;--acc2:#0c6338;--acc-ink:#ffffff;--warn:#8a5a0f;--bad:#be352d;--accbg:rgba(15,122,68,.10);--accline:rgba(15,122,68,.45);--warnbg:rgba(138,90,15,.10);--warnline:rgba(138,90,15,.45);--badline:rgba(190,53,45,.45);--shadow:0 1px 2px rgba(16,24,32,.08),0 10px 26px rgba(16,24,32,.10);}',
+  ':root{--bg:#0e1216;--panel:#161c22;--panel2:#1e262e;--line:#2a343d;--gaugetrack:#7b8894;--cline:#6b7682;--txt:#e4ebf1;--dim:#93a0ab;--acc:#3ddc84;--acc2:#2fb26c;--acc-ink:#05271a;--warn:#e8b046;--bad:#ef5b52;--accbg:rgba(61,220,132,.13);--accline:rgba(61,220,132,.5);--warnbg:rgba(232,176,70,.12);--warnline:rgba(232,176,70,.5);--badline:rgba(239,91,82,.5);--shadow:0 1px 2px rgba(0,0,0,.3),0 10px 26px rgba(0,0,0,.26);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--r:10px;--r2:7px;--r3:14px;}',
+  ':root[data-theme="light"]{--bg:#f4f6f8;--panel:#ffffff;--panel2:#eceff2;--line:#dde2e7;--gaugetrack:#67727b;--cline:#7a8691;--txt:#18212a;--dim:#586673;--acc:#0f7a44;--acc2:#0c6338;--acc-ink:#ffffff;--warn:#8a5a0f;--bad:#be352d;--accbg:rgba(15,122,68,.10);--accline:rgba(15,122,68,.45);--warnbg:rgba(138,90,15,.10);--warnline:rgba(138,90,15,.45);--badline:rgba(190,53,45,.45);--shadow:0 1px 2px rgba(16,24,32,.08),0 10px 26px rgba(16,24,32,.10);}',
   '*{box-sizing:border-box}',
   'html,body{margin:0;padding:0;background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}',
   'body{transition:background-color .25s ease,color .25s ease}',
   'a{color:var(--acc)}button{font:inherit;cursor:pointer}input,select,textarea{font:inherit}',
   'select,label.check,input[type=checkbox],input[type=radio]{cursor:pointer}',
   ':focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}',
-  '.linkbtn{background:none;border:none;color:var(--acc);font:inherit;padding:0;text-decoration:underline;cursor:pointer;min-height:0}',
+  '.linkbtn{background:none;border:none;color:var(--acc);font:inherit;padding:6px 8px;text-decoration:underline;cursor:pointer;min-height:44px;display:inline-flex;align-items:center}',
   '#hgconsole{text-align:left}',
   '.shell{display:flex;min-height:100vh;align-items:stretch}',
   '.side{width:248px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column;gap:2px}',
@@ -2023,7 +2039,7 @@ var CSS = [
   '.nav-btn .chev{margin-left:auto;flex:none;transition:transform .15s}',
   '.nav-btn[aria-expanded="true"] .chev{transform:rotate(90deg)}',
   '.s-subs{display:flex;flex-direction:column;gap:1px;margin:2px 0 8px 24px;padding-left:9px;border-left:1px solid var(--line)}',
-  '.sub-btn{background:transparent;border:none;color:var(--dim);text-align:left;padding:7px 10px;min-height:36px;font-size:13px;border-radius:var(--r2);transition:background-color .15s,color .15s}',
+  '.sub-btn{background:transparent;border:none;color:var(--dim);text-align:left;padding:7px 10px;min-height:44px;font-size:13px;border-radius:var(--r2);transition:background-color .15s,color .15s}',
   '.sub-btn:hover{color:var(--txt);background:var(--panel2)}',
   '.sub-btn[aria-current="true"]{color:var(--acc);background:var(--panel2)}',
   '.s-actions{margin-top:auto;padding-top:16px;display:flex;flex-direction:column;gap:8px}',
@@ -2036,7 +2052,7 @@ var CSS = [
   '.btn.primary:hover{background:var(--acc2);border-color:var(--acc2)}',
   '.btn.danger{color:var(--bad);border-color:var(--badline)}',
   '.btn.danger:hover{background:var(--bad);color:#fff;border-color:var(--bad)}',
-  '.btn.small{min-height:34px;padding:5px 11px;font-size:13px}',
+  '.btn.small{min-height:44px;padding:5px 11px;font-size:13px}',
   '.btn:disabled{opacity:.5;cursor:not-allowed}',
   '.btn.icon-on{border-color:var(--acc);color:var(--acc)}',
   '.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}',
@@ -2046,7 +2062,7 @@ var CSS = [
   '.toolbar.subnav{position:sticky;top:0;z-index:50;background:var(--bg);padding:10px 2px;border-bottom:1px solid var(--line);margin-bottom:16px;display:none}',
   '.search{margin-left:auto;background:var(--bg);border:1px solid var(--cline);border-radius:var(--r2);color:var(--txt);padding:8px 12px;min-width:220px;min-height:42px}',
   '.sel{width:100%;background:var(--bg);border:1px solid var(--cline);border-radius:var(--r2);color:var(--txt);padding:9px 12px;min-height:42px}',
-  '.field input:focus,.sel:focus,.search:focus{border-color:var(--acc);outline:none}',
+  '.field input:focus,.sel:focus,.search:focus{border-color:var(--acc)}',
   'input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus{-webkit-text-fill-color:var(--txt);-webkit-box-shadow:0 0 0 60px var(--bg) inset;caret-color:var(--txt)}',
   '.term{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:12px;font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;margin:8px 0 0}',
   '.gauge{position:relative;width:220px;margin:6px 0 4px}',
@@ -2094,12 +2110,12 @@ var CSS = [
   '.warnbox{border:1px solid var(--warnline);background:var(--warnbg);border-radius:var(--r2);padding:10px 14px;font-size:13px;color:var(--warn);margin:10px 0}',
   '.login-box{max-width:420px;margin:7vh auto 0}',
   '.login-box .panel{padding:24px}',
-  '.login-box h2{margin:0 0 4px;font-size:20px}',
+  '.login-box h1{margin:0 0 4px;font-size:20px}',
   '.login-box .sub{color:var(--dim);font-size:13px;margin:0 0 8px}',
   '.foot{margin-top:30px;color:var(--dim);font-size:12px;display:flex;gap:14px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px}',
   '.updated{font-family:var(--mono);font-size:12px;color:var(--dim)}',
   '.sig{display:inline-flex;gap:3px;align-items:flex-end;height:14px;vertical-align:-2px}',
-  '.sig i{width:4px;background:var(--line);border-radius:1px}',
+  '.sig i{width:4px;background:var(--gaugetrack);border-radius:1px}',
   '.sig i.f{background:var(--acc)}.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:7px}.sig i:nth-child(3){height:10px}.sig i:nth-child(4){height:13px}',
   'table.grid{width:100%;border-collapse:collapse;font-size:14px}',
   'table.grid th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);font-weight:600;padding:9px 10px;border-bottom:1px solid var(--line)}',
@@ -2116,7 +2132,7 @@ var CSS = [
   '.progress{height:10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;overflow:hidden}',
   '.progress .bar{height:100%;background:var(--acc);width:0%;transition:width .2s}',
   '@media(max-width:900px){.shell{flex-direction:column;align-items:stretch}.side{width:auto;height:auto;position:static;border-right:none;border-bottom:1px solid var(--line);padding:12px}.s-brand{border-bottom:none;margin-bottom:0;padding-bottom:8px}.s-nav{display:flex;overflow-x:auto;gap:6px;padding-bottom:4px}.s-nav>div{display:contents}.s-group{display:none}.nav-btn{white-space:nowrap;border-radius:var(--r2)}.s-subs{display:none}.s-actions{flex-direction:row;flex-wrap:wrap}.s-actions .btn{width:auto}.wrap{padding:18px 15px 44px}.toolbar.subnav{display:flex}.btn.small{min-height:44px}}',
-  '@media(max-width:760px){.wifi-grid{grid-template-columns:1fr}.search{margin-left:0;width:100%}table.grid thead{display:none}table.grid tr{display:block;border:1px solid var(--line);border-radius:var(--r2);margin-bottom:10px;padding:6px 4px}table.grid tbody tr:hover{background:transparent}table.grid td{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line)}table.grid td:last-child{border-bottom:none;justify-content:flex-end}table.grid td::before{content:attr(data-h);color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.5px}table.grid td:not([data-h])::before,table.grid td[data-h=""]::before{display:none}table.grid td[colspan]{display:block}}',
+  '@media(max-width:760px){.wifi-grid{grid-template-columns:1fr}.search{margin-left:0;width:100%}table.grid thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}table.grid tr{display:block;border:1px solid var(--line);border-radius:var(--r2);margin-bottom:10px;padding:6px 4px}table.grid tbody tr:hover{background:transparent}table.grid td{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed var(--line)}table.grid td:last-child{border-bottom:none;justify-content:flex-end}table.grid td::before{content:attr(data-h);color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.5px}table.grid td:not([data-h])::before,table.grid td[data-h=""]::before{display:none}table.grid td[colspan]{display:block}}',
   '#hgconsole-palette{position:fixed;inset:0;z-index:2147483646;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px}',
   '.pal-box{width:100%;max-width:560px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;max-height:70vh;display:flex;flex-direction:column}',
   '.pal-input{border:none;border-bottom:1px solid var(--line);background:var(--panel);color:var(--txt);padding:14px 16px;font-size:16px;outline:none}',
@@ -2126,13 +2142,17 @@ var CSS = [
   '.pal-item:hover,.pal-item.sel{background:var(--accbg);color:var(--acc)}',
   '.pal-empty{padding:16px;color:var(--dim);font-size:14px}',
   '::placeholder{color:var(--dim);opacity:1}',
-  '@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}'
+  '@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}',
+  '.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
+  '.skip{position:absolute;left:12px;top:-56px;z-index:100;background:var(--acc);color:var(--acc-ink);padding:8px 14px;border-radius:7px;font-weight:600}',
+  '.skip:focus{top:12px}'
 ].join('\n');
 
 function bars(rssi) {
   var n = 0;
   if (rssi != null) n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
-  var s = '<span class="sig" title="' + (rssi == null ? 'wired' : rssi + ' dBm') + '">';
+  var lbl = rssi == null ? 'wired' : rssi + ' dBm';
+  var s = '<span class="sig" role="img" aria-label="' + lbl + '" title="' + lbl + '">';
   for (var i = 0; i < 4; i++) s += '<i class="' + (i < n ? 'f' : '') + '"></i>';
   return s + '</span>';
 }
@@ -2197,7 +2217,7 @@ function checkLanIp(ip) {
 }
 
 var S = {
-  tab: 'overview', loaded: {},
+  tab: 'overview', loaded: {}, pendingNotice: null,
   devices: [], stats: {}, radios: [], wan: [], wanStats: null,
   sys: null, optic: null, eth: [], wlaninfo: null,
   mac: { list: [], whitelist: false }, dhcpStatic: [], dhcpLeases: [], dmz: [],
@@ -2317,7 +2337,7 @@ function deviceRowsHtml() {
       '<td data-h="Duration">' + fmtDur(st.minutes) + '</td></tr>';
   }).join('');
   if (!rows) return '<div class="state"><p class="t">No matching device</p><p>Change the filter or search, or reload the list.</p></div>';
-  return '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Name</th><th>IP</th><th>MAC</th><th>Link</th><th>Status</th><th>Signal</th><th>Rate</th><th>Duration</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  return '<div style="overflow-x:auto"><table class="grid" aria-label="Devices"><thead><tr><th>Name</th><th>IP</th><th>MAC</th><th>Link</th><th>Status</th><th>Signal</th><th>Rate</th><th>Duration</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 function onDevLabelEdit(btn) {
   var mac = btn.getAttribute('data-devlabel'), cell = btn.parentNode;
@@ -2329,6 +2349,9 @@ function onDevLabelEdit(btn) {
     function doneRender() {
       var dl = document.getElementById('dev-list');
       if (dl) dl.innerHTML = deviceRowsHtml();
+      var back = document.querySelector('#hgconsole [data-devlabel="' + mac + '"]');
+      if (back) back.focus();
+      else { var lm0 = document.getElementById('label-msg'); if (lm0) { lm0.setAttribute('tabindex', '-1'); lm0.focus(); } }
     }
     if (!saveIt) { doneRender(); return; }
     var v = inp.value.trim(), key = (mac || '').toUpperCase();
@@ -2364,7 +2387,7 @@ function tabOverview() {
       return '<button class="chip" data-filter="' + v[0] + '" aria-pressed="' + (S.filter === v[0]) + '">' + v[1] + '</button>';
     }).join('') +
     '<input class="search" id="q" type="text" placeholder="Find name, IP, MAC" value="' + esc(S.qRaw || S.q) + '" aria-label="Find device"></div>' +
-    '<div id="dev-list">' + deviceRowsHtml() + '</div><div class="msg" id="label-msg"></div></div>' + availSectionHtml();
+    '<div id="dev-list">' + deviceRowsHtml() + '</div><div class="msg" role="status" id="label-msg"></div></div>' + availSectionHtml();
 }
 var QR_EXP = new Array(512), QR_LOG = new Array(256);
 (function () {
@@ -2484,15 +2507,15 @@ function onWifiQr(i) {
   var kind = wifiAuthKind(r);
   var wep = kind === 'wep';
   var open = kind === 'open';
-  if (!ssid) { box.innerHTML = '<p class="msg err">SSID is empty.</p>'; return; }
-  if (!open && !pass) { box.innerHTML = '<p class="msg err">Password unknown (hidden by the router). Enter it first to build a QR.</p>'; return; }
+  if (!ssid) { box.innerHTML = '<p class="msg err" role="alert">SSID is empty.</p>'; return; }
+  if (!open && !pass) { box.innerHTML = '<p class="msg err" role="alert">Password unknown (hidden by the router). Enter it first to build a QR.</p>'; return; }
   try {
     box.innerHTML = '<div class="toolbar"><button class="btn small" data-qrclose="' + i + '">Close</button></div>' + wifiQrSvg(ssid, pass, open, wep) + '<p class="dim" style="font-size:12px;margin:6px 0 0">Scan with a phone camera to connect to ' + esc(ssid) + '. This QR holds the WiFi password, do not share it if the network is private.</p>';
     var cb = box.querySelector('[data-qrclose]');
     if (cb) cb.addEventListener('click', function () { box.innerHTML = ''; if (box.__t) { try { clearTimeout(box.__t); } catch (e2) {} box.__t = null; } });
     if (box.__t) { try { clearTimeout(box.__t); } catch (e3) {} }
     box.__t = setTimeout(function () { box.__t = null; var b2 = document.getElementById('qr-box-' + i); if (b2) b2.innerHTML = ''; }, 60000);
-  } catch (e) { box.innerHTML = '<p class="msg err">Failed to build QR (SSID or password too long).</p>'; }
+  } catch (e) { box.innerHTML = '<p class="msg err" role="alert">Failed to build QR (SSID or password too long).</p>'; }
 }
 function tabWifi() {
   var wifiHtml = S.radios.length ? S.radios.map(function (r, i) {
@@ -2509,7 +2532,7 @@ function tabWifi() {
       (S.wps[r.instance] ? '<div class="band dim">WPS: ' + esc(S.wps[r.instance].method || '-') + '</div>' : '') +
       '<button class="btn primary" data-save="' + i + '">Save</button> <button class="btn" data-pbc="' + i + '">Start PBC</button> <button class="btn" data-qr="' + i + '">Show QR code</button>' +
       '<div id="qr-box-' + i + '" style="margin-top:10px"></div>' +
-      '<div class="msg" id="msg' + i + '"></div></div>';
+      '<div class="msg" role="status" id="msg' + i + '"></div></div>';
   }).join('') : '';
   var chanLine = S.wlaninfo && S.wlaninfo.chan
     ? '<div class="panel" style="margin-bottom:14px"><span class="mono dim">Channel: ' + esc(S.wlaninfo.chan) + '</span></div>' : '';
@@ -2528,7 +2551,7 @@ function tabWifi() {
       '<td data-h="TX err" class="mono">' + st.txE + ' / ' + st.txD + '</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">st</span> Packet stats</h2><div class="panel">' +
-    (statRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>SSID</th><th>RX</th><th>RX err/drop</th><th>TX</th><th>TX err/drop</th></tr></thead><tbody>' + statRows + '</tbody></table></div>'
+    (statRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="WiFi traffic"><thead><tr><th>SSID</th><th>RX</th><th>RX err/drop</th><th>TX</th><th>TX err/drop</th></tr></thead><tbody>' + statRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not read</p><p>Packet stats were not returned.</p></div>') + '</div>';
   var staRows = S.sta.map(function (d) {
     return '<tr><td data-h="MAC" class="mono">' + esc(d.mac) + '</td>' +
@@ -2538,8 +2561,8 @@ function tabWifi() {
       '<td data-h="Quality">' + esc(d.quality || '-') + '</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">sta</span> WiFi devices (STA)' + (S.staAt ? ' <span class="updated">searched ' + esc(S.staAt) + '</span>' : '') + '</h2><div class="panel">' +
-    '<div class="toolbar"><button class="btn" id="sta-q">Scan WiFi devices</button></div><div class="msg" id="sta-msg"></div>' +
-    (staRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>MAC</th><th>Duration</th><th>Rate</th><th>Signal</th><th>Quality</th></tr></thead><tbody>' + staRows + '</tbody></table></div>'
+    '<div class="toolbar"><button class="btn" id="sta-q">Scan WiFi devices</button></div><div class="msg" role="status" id="sta-msg"></div>' +
+    (staRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="WiFi devices"><thead><tr><th>MAC</th><th>Duration</th><th>Rate</th><th>Signal</th><th>Quality</th></tr></thead><tbody>' + staRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not searched yet</p><p>Press Scan WiFi devices to refresh this list.</p></div>') + '</div>';
   var napRows = S.nap.map(function (d) {
     return '<tr><td data-h="SSID">' + esc(d.ssid || '-') + '</td>' +
@@ -2552,8 +2575,8 @@ function tabWifi() {
   }).join('');
   out += '<h2 class="sec"><span class="n">nap</span> Nearby APs' + (S.napAt ? ' <span class="updated">searched ' + esc(S.napAt) + '</span>' : '') + '</h2><div class="panel">' +
     '<div class="warnbox">Scanning nearby APs can briefly drop all STA connections.</div>' +
-    '<div class="toolbar"><button class="btn" id="nap-q">Scan nearby APs</button><button class="btn" id="sta-log">Download STA log</button></div><div class="msg" id="nap-msg"></div>' +
-    (napRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>SSID</th><th>MAC</th><th>Channel</th><th>Signal</th><th>Auth</th><th>Mode</th><th>Max</th></tr></thead><tbody>' + napRows + '</tbody></table></div>'
+    '<div class="toolbar"><button class="btn" id="nap-q">Scan nearby APs</button><button class="btn" id="sta-log">Download STA log</button></div><div class="msg" role="status" id="nap-msg"></div>' +
+    (napRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Nearby APs"><thead><tr><th>SSID</th><th>MAC</th><th>Channel</th><th>Signal</th><th>Auth</th><th>Mode</th><th>Max</th></tr></thead><tbody>' + napRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not scanned yet</p><p>Press Scan nearby APs to see nearby APs.</p></div>') + '</div>';
   return out;
 }
@@ -2592,22 +2615,22 @@ function tabDiagnostics() {
     }).join('') + '</div>';
   } else {
     self = '<h2 class="sec"><span class="n">b</span> Device self-test</h2>' +
-      emptyState('Self-test not read', 'This firmware returns no self-test result.');
+      emptyState('Self-test not read', 'This firmware returns no self-test result. No action needed.');
   }
   return '<h2 class="sec"><span class="n">a</span>' + ICONS.pulse + ' Connection diagnostics</h2>' +
-    '<div class="panel">' + checks + '<div class="toolbar" style="margin-top:12px"><button class="btn" id="notif-toggle">' + (notifOn() ? 'Turn off outage alerts' : 'Turn on outage alerts') + '</button></div><p class="dim" style="font-size:12px;margin:4px 0 0">Notify via the browser when the internet drops or the optical signal weakens, while the tab is open.</p><div class="msg" id="notif-msg"></div></div>' +
+    '<div class="panel">' + checks + '<div class="toolbar" style="margin-top:12px"><button class="btn" id="notif-toggle">' + (notifOn() ? 'Turn off outage alerts' : 'Turn on outage alerts') + '</button></div><p class="dim" style="font-size:12px;margin:4px 0 0">Notify via the browser when the internet drops or the optical signal weakens, while the tab is open.</p><div class="msg" role="status" id="notif-msg"></div></div>' +
     (hasBad
       ? '<div class="panel"><div class="state" style="text-align:left"><p class="t">Need a technician?</p><p>Include the WAN status and optical RX from the System tab when you report to your ISP. Use Report for ISP in Help > About.</p></div></div>'
       : '') + self +
     '<h2 class="sec"><span class="n">c</span> Speed test</h2><div class="panel"><div id="srv-ver-note">' + srvVerNoteHtml() + '</div>' +
-    '<div class="toolbar"><button class="btn primary" id="speed-run">Run speed test</button><button class="btn" id="tach-probe">Check Local server</button></div><div class="msg" id="tach-msg"></div>' +
+    '<div class="toolbar"><button class="btn primary" id="speed-run">Run speed test</button><button class="btn" id="tach-probe">Check Local server</button></div><div class="msg" role="status" id="tach-msg"></div>' +
     '<p class="dim" style="font-size:12px">Measurement server: Cloudflare (speed.cloudflare.com) with jsDelivr fallback. When the Local server runs, the test measures from the PC instead.</p>' +
-    '<div class="gauge"><svg viewBox="0 0 200 120" width="220" height="132" aria-hidden="true"><path d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--line)" stroke-width="12" stroke-linecap="round"/><path id="gauge-arc" d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="251.2"/></svg><div class="gauge-num"><span id="gauge-val">0.0</span><small>Mbps</small></div></div>' +
-    '<div class="msg" id="speed-live"></div><div id="speed-res">' + speedResHtml() + '</div><div id="speed-hist">' + histHtml() + '</div></div>' +
+    '<div class="gauge" role="progressbar" aria-label="Download speed" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><svg viewBox="0 0 200 120" width="220" height="132" aria-hidden="true"><path d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--gaugetrack)" stroke-width="12" stroke-linecap="round"/><path id="gauge-arc" d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="251.2"/></svg><div class="gauge-num"><span id="gauge-val">0.0</span><small>Mbps</small></div></div>' +
+    '<div class="msg" role="status" id="speed-live"></div><div id="speed-res">' + speedResHtml() + '</div><div id="speed-hist">' + histHtml() + '</div></div>' +
     '<h2 class="sec"><span class="n">d</span> Diagnostic log</h2><div class="panel">' +
     '<div class="toolbar"><button class="btn" id="debug-view">Load log</button><button class="btn" id="log-analyze">Analyze log</button><button class="btn" id="debug-dl">Download debug log</button>' +
     '<input class="search" id="dbg-q" type="text" placeholder="Filter log" aria-label="Filter log"></div>' +
-    '<div class="toolbar">' + ['Error', 'Down', 'PPP', 'DHCP', 'PLOAM'].map(function (k) { return '<button class="chip" data-dbgf="' + k + '">' + k + '</button>'; }).join('') + '</div><div class="msg" id="debug-msg"></div>' +
+    '<div class="toolbar">' + ['Error', 'Down', 'PPP', 'DHCP', 'PLOAM'].map(function (k) { return '<button class="chip" data-dbgf="' + k + '">' + k + '</button>'; }).join('') + '</div><div class="msg" role="status" id="debug-msg"></div>' +
     '<pre id="dbg-pre" class="mono" style="display:none;white-space:pre-wrap;max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px"></pre><div id="log-analysis"></div>' +
     '<p class="dim" style="font-size:13px">User and firewall logs are in the Lab endpoint scan.</p></div>' +
     '<h2 class="sec"><span class="n">e</span> Stock One-Click</h2>' +
@@ -2626,9 +2649,9 @@ function tabAdvanced() {
     : '<p class="dim" style="font-size:13px;margin:0 0 8px">Blacklist mode: listed MACs are blocked. Deleting an entry unblocks it.</p>';
   var macHtml = '<h2 class="sec"><span class="n">a</span>' + ICONS.lock + ' MAC filter (' + S.mac.list.length + ')</h2>' +
     '<div class="panel">' + macMode +
-    (macRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>MAC</th><th>Name</th><th>Actions</th></tr></thead><tbody>' + macRows + '</tbody></table></div>'
+    (macRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="MAC filter"><thead><tr><th>MAC</th><th>Name</th><th>Actions</th></tr></thead><tbody>' + macRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Empty list</p><p>No MAC filter entries.</p></div>') +
-    '<div class="msg" id="mac-msg"></div></div>';
+    '<div class="msg" role="status" id="mac-msg"></div></div>';
   var dhcpRows = S.dhcpStatic.map(function (e) {
     return '<tr><td data-h="IP" class="mono">' + esc(e.ip) + '</td>' +
       '<td data-h="MAC" class="mono">' + esc(e.mac) + '</td>' +
@@ -2643,14 +2666,14 @@ function tabAdvanced() {
   }).join('');
   var dhcpHtml = '<h2 class="sec"><span class="n">b</span> Static DHCP (' + S.dhcpStatic.length + ')</h2>' +
     '<div class="panel">' +
-    (dhcpRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>IP</th><th>MAC</th><th>Active</th><th>Actions</th></tr></thead><tbody>' + dhcpRows + '</tbody></table></div>'
+    (dhcpRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="DHCP reservations"><thead><tr><th>IP</th><th>MAC</th><th>Active</th><th>Actions</th></tr></thead><tbody>' + dhcpRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No reservations yet</p><p>Add one so the device always gets the same IP.</p></div>') +
     '<div class="formline"><div class="field"><label for="dhcp-mac">MAC (AA:BB:CC:DD:EE:FF)</label><input type="text" id="dhcp-mac" placeholder="AA:BB:CC:DD:EE:FF"></div>' +
     '<div class="field"><label for="dhcp-ip">IP (192.168.100.x)</label><input type="text" id="dhcp-ip" placeholder="192.168.100.50"></div>' +
-    '<button class="btn primary" id="dhcp-add">Add</button></div><div class="msg" id="dhcp-msg"></div></div>' +
+    '<button class="btn primary" id="dhcp-add">Add</button></div><div class="msg" role="status" id="dhcp-msg"></div></div>' +
     '<h2 class="sec"><span class="n">c</span> Active leases (' + S.dhcpLeases.length + ')</h2>' +
     '<div class="panel">' + (leaseRows
-      ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Name</th><th>IP</th><th>MAC</th><th>Lease</th></tr></thead><tbody>' + leaseRows + '</tbody></table></div>'
+      ? '<div style="overflow-x:auto"><table class="grid" aria-label="DHCP leases"><thead><tr><th>Name</th><th>IP</th><th>MAC</th><th>Lease</th></tr></thead><tbody>' + leaseRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not read</p><p>The router did not return the lease list.</p></div>') + '</div>';
   var dmzCur = S.dmz.length ? S.dmz[0] : null;
   var dmzHtml = '<h2 class="sec"><span class="n">d</span> DMZ</h2><div class="panel">' +
@@ -2659,7 +2682,7 @@ function tabAdvanced() {
     '<div class="formline"><div class="field"><label for="dmz-ip">DMZ host IP</label><input type="text" id="dmz-ip" value="' + esc(dmzCur ? dmzCur.ip : '') + '" placeholder="192.168.100.10"></div>' +
     '<button class="btn primary" id="dmz-set">Save DMZ</button>' +
     (dmzCur && dmzCur.enabled ? '<button class="btn danger" id="dmz-off">Turn off DMZ</button>' : '') +
-    '</div><div class="msg" id="dmz-msg"></div></div>';
+    '</div><div class="msg" role="status" id="dmz-msg"></div></div>';
   var infoRows = [];
   if (S.ont) { infoRows.push(['Mode PON', S.ont.pon || '-']); infoRows.push(['OLT registration', S.ont.reg || '-']); }
   if (S.dhcpSrv) { infoRows.push(['DNS 1', S.dhcpSrv.dns1 || '-']); infoRows.push(['DNS 2', S.dhcpSrv.dns2 || '-']); }
@@ -2709,7 +2732,7 @@ function tabNetwork() {
     '<button class="btn" id="dns-restore">Restore ISP default</button>' +
     (orig ? '<button type="button" class="linkbtn" id="dns-orig-reset" title="Forget the recorded ISP default">reset</button>' : '') + '</div>' +
     '<p class="dim" style="font-size:13px">One click applies instantly. Devices need to renew DHCP (toggle WiFi). The ISP default is recorded automatically on first open.</p>' +
-    '<div class="msg" id="dns-msg"></div></div>';
+    '<div class="msg" role="status" id="dns-msg"></div></div>';
   out += '<h2 class="sec"><span class="n">b</span> DHCP server</h2><div class="panel">' +
     '<div class="warnbox">A wrong gateway or range makes clients lose their IP. Note the old values before saving.</div>' +
     '<div class="formline"><label class="check"><input type="checkbox" id="dhcp-enable"' + (d && d.enabled === '1' ? ' checked' : '') + '> DHCP on</label></div>' +
@@ -2718,18 +2741,18 @@ function tabNetwork() {
     '<div class="formline"><div class="field"><label for="dhcp-start">Start IP</label><input type="text" id="dhcp-start" value="' + esc(d ? d.start : '') + '"></div>' +
     '<div class="field"><label for="dhcp-end">End IP</label><input type="text" id="dhcp-end" value="' + esc(d ? d.end : '') + '"></div>' +
     '<div class="field"><label for="dhcp-lease">Lease (seconds)</label><input type="text" id="dhcp-lease" value="' + esc(d ? d.lease : '') + '"></div>' +
-    '<button class="btn primary" id="dhcp-srv-save">Save DHCP</button></div><div class="msg" id="dhcpsrv-msg"></div></div>';
+    '<button class="btn primary" id="dhcp-srv-save">Save DHCP</button></div><div class="msg" role="status" id="dhcpsrv-msg"></div></div>';
   var hostRows = S.dnsHosts.map(function (e) {
     return '<tr><td data-h="Domain" class="mono">' + esc(e.name) + '</td>' +
       '<td data-h="IP" class="mono">' + esc(e.ip) + '</td>' +
       '<td data-h="Action"><button class="btn small danger" data-undnshost="' + esc(e.domain) + '">Delete</button></td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">c</span> Static DNS (' + S.dnsHosts.length + '/20)</h2><div class="panel">' +
-    (hostRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Domain</th><th>IP</th><th>Actions</th></tr></thead><tbody>' + hostRows + '</tbody></table></div>'
+    (hostRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Static DNS"><thead><tr><th>Domain</th><th>IP</th><th>Actions</th></tr></thead><tbody>' + hostRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No entries yet</p><p>Add a domain-to-local-IP mapping.</p></div>') +
     '<div class="formline"><div class="field"><label for="host-name">Domain</label><input type="text" id="host-name" placeholder="server.lan"></div>' +
     '<div class="field"><label for="host-ip">IP</label><input type="text" id="host-ip" placeholder="192.168.100.50"></div>' +
-    '<button class="btn primary" id="host-add">Add</button></div><div class="msg" id="host-msg"></div></div>';
+    '<button class="btn primary" id="host-add">Add</button></div><div class="msg" role="status" id="host-msg"></div></div>';
   var pmRows = S.portmaps.map(function (e) {
     var ports = e.ports.length ? e.ports.map(function (p) { return p.proto + ' ' + p.exPort + '→' + p.inPort; }).join(', ') : '-';
     return '<tr><td data-h="Name">' + esc(e.desc || '-') + '</td>' +
@@ -2741,7 +2764,7 @@ function tabNetwork() {
   var w = inet() || S.wan[0];
   out += '<h2 class="sec"><span class="n">d</span> Port mapping (' + S.portmaps.length + ')</h2><div class="panel">' +
     '<div class="warnbox">An open port is reachable from the internet. Do not forward router service ports.</div>' +
-    (pmRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Name</th><th>Client</th><th>Port</th><th>Active</th><th>Actions</th></tr></thead><tbody>' + pmRows + '</tbody></table></div>'
+    (pmRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Port mappings"><thead><tr><th>Name</th><th>Client</th><th>Port</th><th>Active</th><th>Actions</th></tr></thead><tbody>' + pmRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No rules yet</p><p>Add one to expose a local service.</p></div>') +
     '<div class="formline"><div class="field"><label for="pm-desc">Name</label><input type="text" id="pm-desc" placeholder="server-game"></div>' +
     '<div class="field"><label for="pm-client">Client (LAN IP)</label><input type="text" id="pm-client" placeholder="192.168.100.50"></div></div>' +
@@ -2749,14 +2772,14 @@ function tabNetwork() {
     '<div class="field"><label for="pm-inport">Internal port</label><input type="text" id="pm-inport" placeholder="80"></div>' +
     '<div class="field"><label for="pm-export">External port</label><input type="text" id="pm-export" placeholder="8080"></div>' +
     '<button class="btn primary" id="pm-add">Add</button></div>' +
-    '<p class="dim" style="font-size:13px">WAN: ' + esc(w ? (w.name || w.service) : '-') + '</p><div class="msg" id="pm-msg"></div></div>';
+    '<p class="dim" style="font-size:13px">WAN: ' + esc(w ? (w.name || w.service) : '-') + '</p><div class="msg" role="status" id="pm-msg"></div></div>';
   var fw = S.firewallFull;
   out += '<h2 class="sec"><span class="n">e</span> Firewall</h2><div class="panel">' +
     kvHtml([['Status', fw ? (fw.enabled ? 'On' : 'Off') : '-'], ['Level', fw ? (fw.level || '-') : '-']]) +
     '<div class="formline"><div class="field"><label for="fw-level">Level</label><select id="fw-level" class="sel">' +
     ((fw && fw.level && ['High', 'Medium', 'Low'].indexOf(fw.level) < 0) ? '<option selected>' + esc(fw.level) + ' (current)</option>' : '') +
     ['High', 'Medium', 'Low'].map(function (l) { return '<option' + (fw && fw.level === l ? ' selected' : '') + '>' + l + '</option>'; }).join('') + '</select></div>' +
-    '<button class="btn primary" id="fw-set"' + ((fw && !fw.tr181) ? ' disabled title="Custom variant only via the Stock UI"' : '') + '>Save level</button></div>' + ((fw && !fw.tr181) ? '<p class="dim" style="font-size:12px">Custom variant: change it in the Stock UI.</p>' : '') + '<div class="msg" id="fw-msg"></div></div>';
+    '<button class="btn primary" id="fw-set"' + ((fw && !fw.tr181) ? ' disabled title="Custom variant only via the Stock UI"' : '') + '>Save level</button></div>' + ((fw && !fw.tr181) ? '<p class="dim" style="font-size:12px">Custom variant: change it in the Stock UI.</p>' : '') + '<div class="msg" role="status" id="fw-msg"></div></div>';
   var advHtml = ['2G', '5G'].map(function (band) {
     var a = S.wlanAdv[band];
     if (!a) return '';
@@ -2769,7 +2792,7 @@ function tabNetwork() {
       ['100', '80', '60', '40', '20'].map(function (o) { return '<option' + (a.power === o ? ' selected' : '') + '>' + o + ' %</option>'; }).join('') + '</select></div></div>' +
       '<div class="formline"><div class="field"><label for="wa-' + band + '-std">Standard</label><input type="text" id="wa-' + band + '-std" value="' + esc(a.standard) + '" disabled title="Radio default"></div>' +
       '<div class="field"><label for="wa-' + band + '-regdom">Country</label><input type="text" id="wa-' + band + '-regdom" value="' + esc(a.regdom) + '"></div>' +
-      '<button class="btn primary" data-wa-save="' + band + '">Save ' + band + '</button></div><div class="msg" id="wa-msg-' + band + '"></div></div>';
+      '<button class="btn primary" data-wa-save="' + band + '">Save ' + band + '</button></div><div class="msg" role="status" id="wa-msg-' + band + '"></div></div>';
   }).join('');
   out += '<h2 class="sec"><span class="n">f</span> WLAN advanced</h2>' +
     (advHtml ? '<div class="wifi-grid">' + advHtml + '</div>' : emptyState('Advanced data not read', 'The WLAN advanced page was not returned. Choose Reload data to retry.'));
@@ -2782,7 +2805,7 @@ function tabNetwork() {
       '<td data-h="Action"><button class="btn small danger" data-unparental="' + esc(e.domain) + '">Delete</button></td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">g</span> Parental control (' + pc.rules.length + ')</h2><div class="panel">' +
-    (pcRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>MAC</th><th>Name</th><th>Template</th><th>Actions</th></tr></thead><tbody>' + pcRows + '</tbody></table></div>'
+    (pcRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Parental rules"><thead><tr><th>MAC</th><th>Name</th><th>Template</th><th>Actions</th></tr></thead><tbody>' + pcRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No rules yet</p><p>Add a per-device limit.</p></div>') +
     (pc.templates.length ? '<div class="formline"><div class="field"><label for="parental-mac">MAC</label><input type="text" id="parental-mac" placeholder="AA:BB:CC:DD:EE:FF"></div>' +
       '<div class="field"><label for="parental-desc">Name</label><input type="text" id="parental-desc" placeholder="child-phone"></div>' +
@@ -2790,7 +2813,7 @@ function tabNetwork() {
       pc.templates.map(function (t) { return '<option value="' + esc(t.id) + '">' + esc(t.name || t.id) + '</option>'; }).join('') + '</select></div>' +
       '<button class="btn primary" id="parental-add">Add</button></div>'
       : '<div class="warnbox">No schedule template. Create one in the Stock UI first, then rules can be added here.</div>') +
-    '<div class="msg" id="parental-msg"></div></div>';
+    '<div class="msg" role="status" id="parental-msg"></div></div>';
   var ddnsRows = S.ddns.map(function (e) {
     return '<tr><td data-h="Domain" class="mono">' + esc(e.name) + '</td>' +
       '<td data-h="Provider">' + esc(e.provider) + '</td>' +
@@ -2799,7 +2822,7 @@ function tabNetwork() {
       '<td data-h="Action"><button class="btn small danger" data-unddns="' + esc(e.domain) + '">Delete</button></td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">h</span> DDNS (' + S.ddns.length + ')</h2><div class="panel">' +
-    (ddnsRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Domain</th><th>Provider</th><th>User</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + ddnsRows + '</tbody></table></div>'
+    (ddnsRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="DDNS"><thead><tr><th>Domain</th><th>Provider</th><th>User</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + ddnsRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No DDNS yet</p><p>Add one so a dynamic address stays reachable.</p></div>') +
     '<div class="formline"><div class="field"><label for="ddns-provider">Provider</label><select id="ddns-provider" class="sel">' +
     DDNS_PROVIDERS.map(function (p) { return '<option>' + p + '</option>'; }).join('') + '</select></div>' +
@@ -2811,15 +2834,15 @@ function tabNetwork() {
     '<div class="formline"><div class="field"><label for="ddns-host">Host</label><input type="text" id="ddns-host" placeholder="dynupdate.no-ip.com"></div>' +
     '<div class="field"><label for="ddns-wan">WAN</label><select id="ddns-wan" class="sel">' +
     S.wan.filter(function (w) { return w.domain; }).map(function (w) { return '<option value="' + esc(w.domain) + '">' + esc(w.name || w.service) + '</option>'; }).join('') + '</select></div>' +
-    '<button class="btn primary" id="ddns-add">Add</button></div><div class="msg" id="ddns-msg"></div></div>';
+    '<button class="btn primary" id="ddns-add">Add</button></div><div class="msg" role="status" id="ddns-msg"></div></div>';
   var up = S.upnp;
   out += '<h2 class="sec"><span class="n">i</span> UPnP</h2><div class="panel">' +
     kvHtml([['Status', up ? ((up.main || up.slv) ? 'On' : 'Off') : '-'], ['Active mappings', up ? String(up.maps) : '-']]) +
-    '<div class="toolbar"><button class="btn" id="upnp-toggle">' + (up && (up.main || up.slv) ? 'Turn off UPnP' : 'Turn on UPnP') + '</button></div><div class="msg" id="upnp-msg"></div></div>';
+    '<div class="toolbar"><button class="btn" id="upnp-toggle">' + (up && (up.main || up.slv) ? 'Turn off UPnP' : 'Turn on UPnP') + '</button></div><div class="msg" role="status" id="upnp-msg"></div></div>';
   var oa = S.ontAuth;
   out += '<h2 class="sec"><span class="n">j</span> ONT auth (read-only)</h2><div class="panel">' +
     (oa ? kvHtml([['Mode', oa.mode === '1' ? 'HW key' : (oa.mode === '0' ? 'LOID' : oa.mode)], ['LOID', oa.loid ? oa.loid.slice(0, 2) + '•••' : '-']]) +
-      '<p class="dim" style="font-size:13px">A wrong value kills the internet entirely. This value is read-only here.</p><div class="toolbar"><button class="btn small" id="loid-eye" aria-pressed="false">Show LOID</button></div><div class="msg" id="loid-msg"></div>'
+      '<p class="dim" style="font-size:13px">A wrong value kills the internet entirely. This value is read-only here.</p><div class="toolbar"><button class="btn small" id="loid-eye" aria-pressed="false">Show LOID</button></div><div class="msg" role="status" id="loid-msg"></div>'
       : '<div class="state"><p class="t">Not read</p><p>The auth page was not returned.</p></div>') + '</div>';
   var profRows = profiles.map(function (p, i) {
     var dt = new Date(p.at);
@@ -2829,17 +2852,17 @@ function tabNetwork() {
   }).join('');
   out += '<h2 class="sec"><span class="n">k</span> Backup profiles</h2><div class="panel">' +
     '<p class="dim" style="font-size:13px;margin:0 0 8px">Profiles include DNS, DHCP, firewall, UPnP, WLAN advanced.</p>' +
-    (profRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Name</th><th>Date</th><th>Actions</th></tr></thead><tbody>' + profRows + '</tbody></table></div>' : '') +
+    (profRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Backup profiles"><thead><tr><th>Name</th><th>Date</th><th>Actions</th></tr></thead><tbody>' + profRows + '</tbody></table></div>' : '') +
     '<div class="formline"><div class="field"><label for="profile-name">Profile name</label><input type="text" id="profile-name" placeholder="before-tinkering"></div>' +
     '<button class="btn primary" id="prof-save">Save current state</button>' +
     '<button class="btn" id="prof-export">Export</button>' +
     '<label class="btn" for="prof-file">Import</label><input type="file" id="prof-file" accept="application/json" style="display:none"></div>' +
-    '<div class="msg" id="prof-msg"></div></div>';
+    '<div class="msg" role="status" id="prof-msg"></div></div>';
   var ac = S.acl;
   out += '<h2 class="sec"><span class="n">l</span> Device access</h2><div class="panel">' +
     (ac ? kvHtml([['Telnet LAN', ac.telnetLan ? 'On' : 'Off'], ['HTTP WiFi', ac.httpWifi ? 'On' : 'Off'], ['Telnet WiFi', ac.telnetWifi ? 'On' : 'Off']]) +
       '<div class="toolbar"><button class="btn" id="acl-lan">' + (ac.telnetLan ? 'Turn off Telnet LAN' : 'Turn on Telnet LAN') + '</button>' +
-      '<button class="btn" id="acl-wifi">' + (ac.telnetWifi ? 'Turn off Telnet WiFi' : 'Turn on Telnet WiFi') + '</button></div><div class="msg" id="acl-msg"></div>' +
+      '<button class="btn" id="acl-wifi">' + (ac.telnetWifi ? 'Turn off Telnet WiFi' : 'Turn on Telnet WiFi') + '</button></div><div class="msg" role="status" id="acl-msg"></div>' +
       '<p class="dim" style="font-size:12px">HTTP WiFi is read-only (turning it off locks phones out of the router).</p>'
       : '<div class="state"><p class="t">Not read</p><p>The access page was not returned (needs Support?).</p></div>') + '</div>';
   return out;
@@ -2890,9 +2913,9 @@ function tabSystem() {
       (hasReg ? '<td data-h="RegTime" class="mono">' + esc(v.regtime || '-') + '</td>' : '') + '</tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">5</span>' + ICONS.phone + ' VoIP (' + S.voip.length + ' line' + (S.voip.length === 1 ? '' : 's') + ')</h2><div class="panel">' +
-    '<div class="toolbar"><button class="btn danger" id="voip-restart">Restart VoIP</button></div><div class="msg" id="voip-msg"></div>' +
-    (voipRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>No</th><th>URI</th><th>User</th><th>POTS</th><th>Status</th><th>Call</th><th>Error</th>' + (hasReg ? '<th>RegTime</th>' : '') + '</tr></thead><tbody>' + voipRows + '</tbody></table></div>'
-      : '<div class="state"><p class="t">Not read</p><p>The router did not return VoIP data.</p></div>') + '</div>';
+    '<div class="toolbar"><button class="btn danger" id="voip-restart">Restart VoIP</button></div><div class="msg" role="status" id="voip-msg"></div>' +
+    (voipRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="VoIP lines"><thead><tr><th>No</th><th>URI</th><th>User</th><th>POTS</th><th>Status</th><th>Call</th><th>Error</th>' + (hasReg ? '<th>RegTime</th>' : '') + '</tr></thead><tbody>' + voipRows + '</tbody></table></div>'
+      : '<div class="state"><p class="t">Not read</p><p>The router did not return VoIP data. Choose Reload data to retry.</p></div>') + '</div>';
   var ethRows = S.eth.map(function (p) {
     return '<tr><td data-h="Port" class="mono">LAN' + esc(p.port) + '</td>' +
       '<td data-h="Mode">' + esc(p.mode ? p.mode + '-duplex' : '-') + '</td>' +
@@ -2902,7 +2925,7 @@ function tabSystem() {
       '<td data-h="TX" class="mono">' + esc(fmtBytes(p.txB)) + ' / ' + p.txP + ' pkt</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">6</span> Ethernet ports</h2><div class="panel">' +
-    (ethRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Port</th><th>Mode</th><th>Link</th><th>Speed</th><th>RX</th><th>TX</th></tr></thead><tbody>' + ethRows + '</tbody></table></div>'
+    (ethRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Ethernet ports"><thead><tr><th>Port</th><th>Mode</th><th>Link</th><th>Speed</th><th>RX</th><th>TX</th></tr></thead><tbody>' + ethRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not read</p><p>Port data was not returned.</p></div>') + '</div>';
   var hn = S.homenet;
   var hnHas = hn && (hn.aps.length || hn.ssids.length || hn.plc.length);
@@ -2924,10 +2947,10 @@ function tabSystem() {
   }).join('');
   out += '<h2 class="sec"><span class="n">7</span> HomeNet</h2><div class="panel">' +
     kvHtml([['Repeater mode', S.repeater ? (S.repeater.on === true ? 'On' + (S.repeater.ssid ? ' (' + S.repeater.ssid + ')' : '') : (S.repeater.on === false ? 'Off' : 'unknown')) : 'not read']]) +
-    '<div class="toolbar"><button class="btn" id="topo-q">Load topology</button></div><div class="msg" id="topo-msg"></div>' +
-    (hnHas ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Type</th><th>SN</th><th>FW</th><th>Uptime</th><th>Channel</th><th>Online</th></tr></thead><tbody>' + apRows + '</tbody></table></div>'
+    '<div class="toolbar"><button class="btn" id="topo-q">Load topology</button></div><div class="msg" role="status" id="topo-msg"></div>' +
+    (hnHas ? '<div style="overflow-x:auto"><table class="grid" aria-label="Mesh APs"><thead><tr><th>Type</th><th>SN</th><th>FW</th><th>Uptime</th><th>Channel</th><th>Online</th></tr></thead><tbody>' + apRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No external AP</p><p>Only the main ONT on this network.</p></div>') +
-    (topoRows ? '<h3 style="font-size:14px;margin:14px 0 6px">Topology</h3><div style="overflow-x:auto"><table class="grid"><thead><tr><th>Type</th><th>MAC</th><th>Level</th><th>Speed</th><th>TX</th><th>RX</th></tr></thead><tbody>' + topoRows + '</tbody></table></div>' : '') + '</div>';
+    (topoRows ? '<h3 style="font-size:14px;margin:14px 0 6px">Topology</h3><div style="overflow-x:auto"><table class="grid" aria-label="Topology"><thead><tr><th>Type</th><th>MAC</th><th>Level</th><th>Speed</th><th>TX</th><th>RX</th></tr></thead><tbody>' + topoRows + '</tbody></table></div>' : '') + '</div>';
   var t = S.sntp;
   out += '<h2 class="sec"><span class="n">8</span> Time (SNTP)</h2>';
   out += t ? '<div class="panel">' + kvHtml([
@@ -2942,7 +2965,7 @@ function tabSystem() {
     '<div class="formline"><div class="field"><label for="sntp-ntp3">NTP 3</label><input type="text" id="sntp-ntp3" value="' + esc(t.ntp3) + '"></div>' +
     '<div class="field"><label for="sntp-ntp4">NTP 4</label><input type="text" id="sntp-ntp4" value="' + esc(t.ntp4) + '"></div></div>' +
     '<div class="formline"><div class="field"><label for="sntp-wan">WAN SNTP</label><input type="text" id="sntp-wan" value="' + esc(t.wan) + '"></div>' +
-    '<button class="btn primary" id="sntp-save">Save SNTP</button></div><div class="msg" id="sntp-msg"></div></div>'
+    '<button class="btn primary" id="sntp-save">Save SNTP</button></div><div class="msg" role="status" id="sntp-msg"></div></div>'
     : emptyState('SNTP data not read', 'The router did not return the time page. Choose Reload data to retry.');
   var arpRows = S.arp.map(function (e) {
     return '<tr><td data-h="Status"><span class="pill ' + (e.enabled ? 'on' : 'off') + '">' + (e.enabled ? 'On' : 'Off') + '</span></td>' +
@@ -2951,28 +2974,28 @@ function tabSystem() {
       '<td data-h="Repeat" class="mono">' + esc(e.repeat || '-') + '</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">9</span> ARP ping (' + S.arp.length + ')</h2><div class="panel">' +
-    (arpRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Status</th><th>WAN</th><th>Interval</th><th>Repeat</th></tr></thead><tbody>' + arpRows + '</tbody></table></div>'
+    (arpRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="ARP ping"><thead><tr><th>Status</th><th>WAN</th><th>Interval</th><th>Repeat</th></tr></thead><tbody>' + arpRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No entries yet</p><p>Run it once from the Stock UI, then reload.</p></div>') +
     '<div class="formline"><label class="check"><input type="checkbox" id="arp-enable" checked> Active</label>' +
     '<div class="field"><label for="arp-wan">WAN</label><select id="arp-wan" class="sel">' +
     S.wan.filter(function (w) { return w.domain; }).map(function (w) { return '<option value="' + esc(w.domain) + '">' + esc(w.name || w.service) + '</option>'; }).join('') + '</select></div>' +
     '<div class="field"><label for="arp-interval">Interval (s)</label><input type="text" id="arp-interval" value="60"></div>' +
     '<div class="field"><label for="arp-repeat">Repeat</label><input type="text" id="arp-repeat" value="3"></div>' +
-    '<button class="btn primary" id="arp-run">Run</button></div><div class="msg" id="arp-msg"></div>' +
+    '<button class="btn primary" id="arp-run">Run</button></div><div class="msg" role="status" id="arp-msg"></div>' +
     stockLink(ARPPING_PAGE, 'Open Stock ARP Ping') + '</div>';
   var userRows = S.users.map(function (u) {
     return '<tr><td data-h="Name">' + esc(u.name) + '</td>' +
       '<td data-h="Flag" class="mono">' + esc(u.f1 + ', ' + u.f2) + '</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">10</span> Accounts (' + S.users.length + ')</h2><div class="panel">' +
-    (userRows ? '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Name</th><th>Flag</th></tr></thead><tbody>' + userRows + '</tbody></table></div>'
+    (userRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Accounts"><thead><tr><th>Name</th><th>Flag</th></tr></thead><tbody>' + userRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not read</p><p>The account list was not returned.</p></div>') +
     '<h3 style="font-size:14px;margin:16px 0 6px">Prepare account password' + (S.role ? ' ' + esc(S.role.user) : '') + '</h3>' +
     '<div class="warnbox">The console validates the new password and copies it. Direct submission is disabled on purpose: how this firmware encodes the password (possibly base64 like login) and the account node are unverified, and a wrong value can lock the router until a factory reset. Finish it in the Stock UI below, the path known to be safe.</div>' +
     '<div class="formline"><div class="field"><label for="acc-old">Old password</label><div class="pw-wrap"><input type="password" id="acc-old" autocomplete="off"><button class="btn" data-eyetarget="acc-old" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div></div>' +
     '<div class="formline"><div class="field"><label for="acc-new">New password</label><div class="pw-wrap"><input type="password" id="acc-new" autocomplete="new-password" name="hgconsole-acc-new"><button class="btn" data-eyetarget="acc-new" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
     '<div class="field"><label for="acc-new2">Confirm new password</label><input type="password" id="acc-new2" autocomplete="new-password" name="hgconsole-acc-new2"></div>' +
-    '<button class="btn primary" id="acc-pw-save">Validate and copy</button></div><div class="msg" id="acc-pw-msg"></div>' +
+    '<button class="btn primary" id="acc-pw-save">Validate and copy</button></div><div class="msg" role="status" id="acc-pw-msg"></div>' +
     '<p class="dim" style="font-size:12px;margin-top:10px">Or via the Stock UI:</p>' +
     stockLink(USERS_PAGE, 'Open account management') + '</div>';
   var fwFound = S.fwpage ? '<p>Current version: <b class="mono">' + esc(S.sys ? S.sys.fw : '-') + '</b>. Upgrade page detected: <span class="mono">' + esc(S.fwpage.path) + '</span>' + (S.fwpage.title ? ' (' + esc(S.fwpage.title) + ')' : '') + '.</p>' : '<p>Current version: <b class="mono">' + esc(S.sys ? S.sys.fw : '-') + '</b>.</p>';
@@ -2985,13 +3008,13 @@ function tabSystem() {
   out += '<h2 class="sec"><span class="n">cfg</span> Config file</h2><div class="panel"><div class="state" style="text-align:left">' +
     '<p>Download a copy of the config as a backup. Safe: no restart needed.</p>' +
     '<div class="warnbox">The file contains plaintext WiFi/PPPoE passwords. Store it safely, do not share it.</div>' +
-    '<button class="btn primary" id="cfg-dl">Download config</button><div class="msg" id="cfg-msg"></div>' +
+    '<button class="btn primary" id="cfg-dl">Download config</button><div class="msg" role="status" id="cfg-msg"></div>' +
     '<p class="dim" style="margin:12px 0 6px">Lab config (100% local in the browser, nothing is sent anywhere). Accepts plain XML or an encrypted config (type-1 or CFG container). Encrypted fields ($1/$2) are decrypted too.</p>' +
-    '<div class="formline"><input type="file" id="cfg-file" accept=".xml,.cfg,.bin,text/xml,application/octet-stream" aria-label="Config file"><button class="btn" id="cfg-an">Analyze file</button><button class="btn primary" id="cfg-live">Audit from router</button></div><div class="msg" id="cfg-an-msg"></div>' +
+    '<div class="formline"><input type="file" id="cfg-file" accept=".xml,.cfg,.bin,text/xml,application/octet-stream" aria-label="Config file"><button class="btn" id="cfg-an">Analyze file</button><button class="btn primary" id="cfg-live">Audit from router</button></div><div class="msg" role="status" id="cfg-an-msg"></div>' +
     '<div id="cfg-an-out"></div>' +
     '<div id="cfg-patchrow" style="display:none"><div class="formline"><div class="field"><label for="cfg-target">Target account</label><input id="cfg-target" type="text" autocomplete="off" spellcheck="false" value="telecomadmin" placeholder="telecomadmin / Support / Admin"></div>' +
     '<div class="field"><label for="cfg-newpass">New password for <span id="cfg-newpass-x">telecomadmin</span></label><div class="pw-wrap"><input id="cfg-newpass" type="password" autocomplete="new-password" name="hgconsole-cfg-newpass" spellcheck="false" placeholder="min 4, letters/numbers/!@#$_.+-"><button class="btn" data-eyetarget="cfg-newpass" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
-    '<button class="btn primary" id="cfg-patch">Build and download patch</button></div><div class="msg" id="cfg-patch-msg"></div></div>' +
+    '<button class="btn primary" id="cfg-patch">Build and download patch</button></div><div class="msg" role="status" id="cfg-patch-msg"></div></div>' +
     '<div id="cfg-uprow" style="display:none"><div class="warnbox">Upload restarts the router. A wrong file bricks it. You must have an original config backup.</div>' +
     '<div id="cfg-crackrow" style="display:none;margin-top:10px"><p class="dim" id="cfg-crack-tgt" style="margin:0 0 4px"></p>' +
     '<p class="dim mono" id="cfg-crack-hash" style="font-size:11px;word-break:break-all;margin:0 0 6px"></p>' +
@@ -2999,9 +3022,9 @@ function tabSystem() {
     '<textarea id="cfg-crack-words" rows="3" class="sel" style="padding:8px" placeholder="Custom passwords, one per line" aria-label="Custom passwords, one per line"></textarea>' +
     '<div class="toolbar" style="margin-top:8px"><button class="btn primary" id="cfg-crack-go">Start</button><button class="btn" id="cfg-crack-stop">Stop</button><button class="btn" id="cfg-crack-hc">Copy hashcat</button></div>' +
     '<div class="progress" style="margin-top:8px"><div class="bar" id="cfg-crack-bar" style="width:0%"></div></div>' +
-    '<div class="msg" id="cfg-crack-msg"></div></div>' +
+    '<div class="msg" role="status" id="cfg-crack-msg"></div></div>' +
     '<label style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><input type="checkbox" id="cfg-backup"> I have saved the original config</label>' +
-    '<div class="toolbar"><button class="btn danger" id="cfg-up-patch">Upload patched file</button><button class="btn" id="cfg-up-orig">Upload original file (restore)</button></div><div class="msg" id="cfg-up-msg"></div></div>' +
+    '<div class="toolbar"><button class="btn danger" id="cfg-up-patch">Upload patched file</button><button class="btn" id="cfg-up-orig">Upload original file (restore)</button></div><div class="msg" role="status" id="cfg-up-msg"></div></div>' +
     '</div></div>';
   return out;
 }
@@ -3054,7 +3077,7 @@ function tabHelp() {
     '<p class="dim" style="margin:0 0 8px">Collect key info from the console and send it to your ISP when something breaks.</p>' +
     '<h3 style="font-size:14px;margin:14px 0 6px">Outage report template</h3>' +
     '<pre class="mono" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px">' + esc(NH_REPORT) + '</pre>' +
-    '<div class="toolbar"><button class="btn" id="nh-copy">Copy template</button></div><div class="msg" id="nh-msg"></div>' +
+    '<div class="toolbar"><button class="btn" id="nh-copy">Copy template</button></div><div class="msg" role="status" id="nh-msg"></div>' +
     '<p class="dim" style="font-size:12px;margin-top:10px">Attach the WAN status and optical RX from the System tab, plus the Report in Help &gt; About.</p></div>';
   var supHtml = '<h2 class="sec"><span class="n">b</span>' + ICONS.help + ' Support</h2><div class="panel"><div class="state" style="text-align:left">' +
     (S.support
@@ -3068,13 +3091,14 @@ function tabHelp() {
     }).join('') + '</div>';
   var aboutHtml = '<h2 class="sec"><span class="n">f</span> About</h2><div class="panel">' +
     kvHtml([['Console', 'v' + CONSOLE_VER], ['Target', 'HG8245H5 V5R019C00S105 (reference firmware)'], ['Principle', 'Router data stays local. Public IP lookup uses ipapi.co with ipify fallback.']]) +
+    '<p class="dim" style="font-size:13px">Tip: press Ctrl+K anywhere to open the Find page palette.</p>' +
     '<div id="rel-note"></div>' +
-    '<div class="toolbar"><button class="btn primary" id="diag-report">Report for ISP</button><button class="btn" id="snap-dl">Download snapshot</button><button class="btn" id="snap-copy">Copy snapshot</button></div><div class="msg" id="snap-msg"></div><p class="dim" style="font-size:12px">Report: a status summary for your ISP. Snapshot: raw data without passwords for debugging.</p></div>';
+    '<div class="toolbar"><button class="btn primary" id="diag-report">Report for ISP</button><button class="btn" id="snap-dl">Download snapshot</button><button class="btn" id="snap-copy">Copy snapshot</button></div><div class="msg" role="status" id="snap-msg"></div><p class="dim" style="font-size:12px">Report: a status summary for your ISP. Snapshot: raw data without passwords for debugging.</p></div>';
   var labHtml = '<h2 class="sec"><span class="n">c</span> Lab endpoint</h2><div class="panel">' +
     '<p class="dim" style="font-size:13px;margin:0 0 8px">Scan hidden pages with the active session (GET only, safe). Click Dump on each data row and include the dumps when reporting an issue.</p>' +
     '<div class="toolbar"><button class="btn primary" id="lab-run">Start scan (' + LAB_PATHS.length + ' path' + (LAB_PATHS.length === 1 ? '' : 's') + ')</button><button class="btn" id="lab-copy">Copy report</button></div>' +
-    '<div class="msg" id="lab-msg"></div>' +
-    '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Path</th><th>Status</th><th>Bytes</th><th>Info</th><th></th></tr></thead><tbody id="lab-rows">' + labRowsHtml() + '</tbody></table></div></div>';
+    '<div class="msg" role="status" id="lab-msg"></div>' +
+    '<div style="overflow-x:auto"><table class="grid" aria-label="Lab endpoints"><thead><tr><th>Path</th><th>Status</th><th>Bytes</th><th>Info</th><th></th></tr></thead><tbody id="lab-rows">' + labRowsHtml() + '</tbody></table></div></div>';
   var expertHtml = '<h2 class="sec"><span class="n">d</span> Expert mode</h2><div class="panel">' +
     '<p style="font-size:14px"><b>Official Telnet:</b> sign in as telecomadmin, open Advanced &gt; Security &gt; Device Access Control, New, allow TELNET from LAN. Verify: <span class="mono">telnet ' + esc(ROUTER_HOST) + '</span> then the Huawei Home Gateway banner. Turn Telnet off after use. Never allow it from WAN.</p>' +
     '<p style="font-size:14px"><b>Ping from router:</b> in the Stock UI under Maintenance (Target + WAN + Start).</p>' +
@@ -3124,9 +3148,11 @@ function serverBase() {
 }
 function srvVerNoteHtml() {
   if (!S.serverVerBad) return '';
-  return '<div class="msg err">Local server version ' + esc(S.serverVerBad) + ' does not match console ' + esc(CONSOLE_VER) + '. Stop run.cmd (Ctrl+C), then double-click it again.</div>';
+  return '<div class="msg err" role="status">Local server version ' + esc(S.serverVerBad) + ' does not match console ' + esc(CONSOLE_VER) + '. Stop run.cmd (Ctrl+C), then double-click it again.</div>';
 }
+var serverVerOk = false;
 async function checkServerVer() {
+  if (serverVerOk) return;
   if (typeof location !== 'undefined' && location.protocol === 'https:') return;
   if (offlineNow()) return;
   try {
@@ -3142,6 +3168,7 @@ async function checkServerVer() {
       var n2 = document.getElementById('srv-ver-note-super');
       if (n2) n2.innerHTML = srvVerNoteHtml();
     } else {
+      serverVerOk = true;
       S.serverVerBad = null;
       var c1 = document.getElementById('srv-ver-note');
       if (c1) c1.innerHTML = '';
@@ -3169,7 +3196,7 @@ async function checkRelease() {
     var j = await res.json();
     var tag = j && typeof j.tag_name === 'string' ? j.tag_name.replace(/^v/, '') : '';
     if (tag && isNewerVer(tag, CONSOLE_VER)) {
-      relCache = '<div class="msg ok">Console v' + esc(tag) + ' is available. Download it from the project Releases page.</div>';
+      relCache = '<div class="msg ok" role="status">Console v' + esc(tag) + ' is available. Download it from the project Releases page.</div>';
       box.innerHTML = relCache;
     } else {
       relCache = '';
@@ -3192,30 +3219,43 @@ async function telnetRun(cmd) {
   return j;
 }
 function bridgeOldMsg(e) { return e && e.message === 'bridge-old' ? 'Local server is outdated. Restart run.cmd (Ctrl+C, double-click it again).' : 'Local server unreachable. Make sure run.cmd is running.'; }
+function bridgeErr(raw) {
+  var m = String(raw == null ? '' : raw);
+  if (m === 'Too many wrong passwords. Try again in 10 minutes.') return m;
+  if (m.indexOf('telnet: ') === 0) return 'Telnet connection failed (' + m.slice(8) + '). Turn on Telnet LAN in Device Access Control, then try again.';
+  if (m === 'telnet connection dropped') return 'Telnet connection dropped. Try again.';
+  if (m === 'login timeout') return 'Router login timed out. Check the root password and try again.';
+  if (m === 'login prompt did not appear') return 'No login prompt from the router. Check Telnet LAN and try again.';
+  if (m === 'bridge timeout (45 s)') return 'Command timed out after 45 seconds. Try again.';
+  if (m === 'bridge busy, retry shortly') return 'Local server is busy. Wait a moment, then try again.';
+  if (m === 'wrong root password') return 'Wrong root password. Check the password and try again.';
+  if (m.indexOf('port 23 unreachable') === 0) return m;
+  return 'Local server error (' + m + '). Restart run.cmd and try again.';
+}
 async function onWapRun(cmd) {
   var msg = document.getElementById('wap-msg'), out = document.getElementById('wap-out');
   if (!msg || !out) return;
-  if (!S.telnetPw) { msg.className = 'msg err'; msg.textContent = 'Enter the root password first.'; return; }
+  if (!S.telnetPw) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enter the root password first.'; return; }
   if (S.wapBusy) { msg.className = 'msg'; msg.textContent = 'Already running…'; return; }
   S.wapBusy = true;
   var runBtn = document.getElementById('wap-run');
   if (runBtn) runBtn.disabled = true;
-  msg.className = 'msg'; msg.textContent = 'Running ' + cmd + '…'; out.style.display = 'none';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Running ' + cmd + '…'; out.style.display = 'none';
   var cp0 = document.getElementById('wap-copy'); if (cp0) cp0.style.display = 'none';
   try {
     var r = await telnetRun(cmd);
     msg = document.getElementById('wap-msg') || msg; out = document.getElementById('wap-out') || out;
-    if (!msg.isConnected || !out.isConnected) return;
+    if (!msg.isConnected || !out.isConnected) { awayNote('super', !r.ok); return; }
     if (r.ok) {
       out.textContent = r.output || '(empty)';
       out.style.display = '';
       var cp = document.getElementById('wap-copy'); if (cp) cp.style.display = '';
       var outLen = (r.output || '').length;
       msg.className = 'msg ok'; msg.textContent = 'OK (' + outLen + ' byte' + (outLen === 1 ? '' : 's') + ').';
-    } else { msg.className = 'msg err'; msg.textContent = r.error || 'Failed.'; }
+    } else { msg.className = 'msg err'; msg.textContent = r.error ? bridgeErr(r.error) : 'Command failed. Check that run.cmd is running, then try again.'; }
   } catch (e) {
     msg = document.getElementById('wap-msg') || msg;
-    if (!msg.isConnected) return;
+    if (!msg.isConnected) { awayNote('super', true); return; }
     msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e);
   } finally {
     S.wapBusy = false;
@@ -3226,27 +3266,27 @@ async function onWapRun(cmd) {
 async function onSigLoad() {
   var msg = document.getElementById('sig-msg'), out = document.getElementById('sig-out');
   if (!msg || !out) return;
-  if (!S.telnetPw) { msg.className = 'msg err'; msg.textContent = 'Enter the root password in the WAP CLI section first.'; return; }
+  if (!S.telnetPw) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enter the root password in the WAP CLI section first.'; return; }
   if (S.wapBusy) { msg.className = 'msg'; msg.textContent = 'Already running…'; return; }
   S.wapBusy = true;
   var sigBtn = document.getElementById('sig-load');
   if (sigBtn) sigBtn.disabled = true;
-  msg.className = 'msg'; msg.textContent = 'Reading signal via Telnet…'; out.innerHTML = '';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Reading signal via Telnet…'; out.innerHTML = '';
   try {
     var r = await telnetRun('display wlan stainfo');
     msg = document.getElementById('sig-msg') || msg; out = document.getElementById('sig-out') || out;
-    if (!msg.isConnected || !out.isConnected) return;
-    if (!r.ok) { msg.className = 'msg err'; msg.textContent = r.error || 'Failed.'; return; }
+    if (!msg.isConnected || !out.isConnected) { awayNote('super', !r.ok); return; }
+    if (!r.ok) { msg.className = 'msg err'; msg.textContent = r.error ? bridgeErr(r.error) : 'Command failed. Check that run.cmd is running, then try again.'; return; }
     var rows = parseStainfo(r.output);
     if (!rows.length) { msg.className = 'msg err'; msg.textContent = 'No STA data read. Try again.'; return; }
-    out.innerHTML = '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>MAC</th><th>SSID</th><th>Band</th><th>RSSI</th><th>Quality</th><th>Tx</th></tr></thead><tbody>' +
+    out.innerHTML = '<div style="overflow-x:auto"><table class="grid" aria-label="WiFi signal"><thead><tr><th>MAC</th><th>SSID</th><th>Band</th><th>RSSI</th><th>Quality</th><th>Tx</th></tr></thead><tbody>' +
       rows.map(function (s) {
         return '<tr><td data-h="MAC" class="mono">' + esc(s.mac) + '</td><td data-h="SSID">' + esc(s.ssid) + '</td><td data-h="Band" class="mono">' + esc(s.band) + '</td><td data-h="RSSI" class="mono">' + esc(s.rssi) + '</td><td data-h="Quality" class="mono">' + esc(s.quality) + '</td><td data-h="Tx" class="mono">' + esc(s.tx) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
     msg.className = 'msg ok'; msg.textContent = rows.length + ' devices found, strongest first.';
   } catch (e) {
     msg = document.getElementById('sig-msg') || msg;
-    if (!msg.isConnected) return;
+    if (!msg.isConnected) { awayNote('super', true); return; }
     msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e);
   } finally {
     S.wapBusy = false;
@@ -3264,10 +3304,10 @@ function tabSuper() {
     '<p class="dim" style="font-size:12px;margin:0 0 8px">Not the Support/Admin web UI password. This is the root Telnet account password. Forgot it? System &gt; Config &gt; Audit from router.</p>' +
     '<div class="toolbar" role="group" aria-label="Quick commands">' + WAP_QUICK.map(function (q, i) { return '<button class="btn small" data-wap="' + i + '">' + esc(q[0]) + '</button>'; }).join('') + '</div>' +
     '<div class="formline"><div class="field" style="flex:1"><label for="wap-cmd">Custom command (display …)</label><input id="wap-cmd" type="text" autocomplete="off" spellcheck="false" placeholder="display …"></div><button class="btn primary" id="wap-run">Run</button></div>' +
-    '<div class="msg" id="wap-msg"></div><pre class="term" id="wap-out" style="display:none"></pre><div class="toolbar"><button class="btn small" id="wap-copy" style="display:none">Copy output</button></div></div>';
+    '<div class="msg" role="status" id="wap-msg"></div><pre class="term" id="wap-out" style="display:none"></pre><div class="toolbar"><button class="btn small" id="wap-copy" style="display:none">Copy output</button></div></div>';
   var sig = '<h2 class="sec"><span class="n">b</span>WiFi signal</h2><div class="panel">' +
     '<p class="dim" style="margin-top:0">Per-device RSSI from Telnet (not available over the web).</p>' +
-    '<div class="toolbar"><button class="btn primary" id="sig-load">Load signal</button></div><div class="msg" id="sig-msg"></div><div id="sig-out"></div></div>';
+    '<div class="toolbar"><button class="btn primary" id="sig-load">Load signal</button></div><div class="msg" role="status" id="sig-msg"></div><div id="sig-out"></div></div>';
   return '<div id="srv-ver-note-super">' + srvVerNoteHtml() + '</div>' + cli + sig;
 }
 function render() {
@@ -3288,23 +3328,24 @@ function render() {
     catch (e2) { bodyHtml = '<div class="panel"><div class="state"><p class="t">Render failed</p><p>Reload the page.</p></div></div>'; }
   }
   root.innerHTML =
+    '<a class="skip" id="skip-link" href="#tab-body">Skip to main content</a><h1 class="vh">HG8245H5 Console</h1>' +
     '<div class="shell"><aside class="side">' +
     '<div class="s-brand"><span class="mark">' + ICONS.globe + '</span><div><b>Console ' + esc(S.model) + '</b><small>' + esc(ROUTER_HOST) + '</small><span class="role-pill' + (isLimited() ? ' limited' : '') + '">' + esc(roleLabel()) + '</span></div></div>' +
     '<nav class="s-nav" aria-label="Console navigation"><div role="tablist" aria-orientation="vertical">' +
     groups.map(function (g) {
       return '<div class="s-group">' + g[0] + '</div>' + g[1].map(function (k) {
-        return '<button class="nav-btn" role="tab" id="tab-' + k + '" aria-controls="tab-body" aria-selected="' + (S.tab === k) + '" tabindex="' + (S.tab === k ? '0' : '-1') + '" data-tab="' + k + '"' + (SUBS[k] ? ' aria-expanded="' + navIsOpen(k) + '"' : '') + '>' + ICONS[icons[k]] + ' <span>' + names[k] + '</span>' + (SUBS[k] ? ICONS.chev : '') + '</button>' + subBtnsHtml(k);
+        return '<button class="nav-btn" role="tab" id="tab-' + k + '" aria-controls="tab-body" aria-selected="' + (S.tab === k) + '" tabindex="' + (S.tab === k ? '0' : '-1') + '" data-tab="' + k + '"' + (SUBS[k] ? ' aria-expanded="' + navIsOpen(k) + '"' : '') + '>' + ICONS[icons[k]] + ' <span>' + names[k] + '</span>' + (SUBS[k] ? ICONS.chev : '') + '</button>' + (k === S.tab ? subBtnsHtml(k) : '');
       }).join('');
     }).join('') + '</div></nav>' +
     '<div class="s-actions">' +
-    '<button class="btn" id="btn-theme" title="Theme: dark, light, or follow system">' + themeLabel() + '</button>' +
-    '<button class="btn" id="btn-palette" title="Find page (Ctrl K)">' + ICONS.search + ' Find page</button>' +
+    '<button class="btn" id="btn-theme" title="Theme: dark, light, or follow system">' + themeLabel() + '</button><span id="theme-status" class="vh" role="status"></span>' +
+    '<button class="btn" id="btn-palette" title="Find page (Ctrl K)" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+k">' + ICONS.search + ' Find page</button>' +
     '<button class="btn" id="btn-refresh">' + ICONS.refresh + ' Reload data</button>' +
     '<button class="btn danger" id="btn-reboot">' + ICONS.power + ' Reboot</button>' +
     '<button class="btn" id="btn-stock">' + ICONS.revert + ' Open Stock UI</button>' +
     '<button class="btn" id="btn-logout">' + ICONS.out + ' Log out</button></div>' +
     '</aside><main class="main"><div class="wrap">' +
-    '<div id="tab-body" role="tabpanel" aria-labelledby="tab-' + S.tab + '">' + bodyHtml + '</div>' +
+    '<div id="tab-body" role="tabpanel" aria-labelledby="tab-' + S.tab + '" tabindex="-1">' + bodyHtml + '</div>' +
     '<div class="foot"><span>Router data stays local. Public IP lookup uses ipapi.co with ipify fallback.</span><span>Saving WiFi makes the radio reconnect briefly.</span><span>Console v' + CONSOLE_VER + ' (reference firmware V5R019C00S105)</span></div>' +
     '</div></main></div>';
   bindShell(root);
@@ -3349,6 +3390,12 @@ function bindShell(root) {
   $('#btn-logout', root).addEventListener('click', function () { doLogout(); });
   $('#btn-theme', root).addEventListener('click', function () { cycleTheme(); });
   $('#btn-palette', root).addEventListener('click', function () { openPalette(); });
+  var sk = $('#skip-link', root);
+  if (sk) sk.addEventListener('click', function (e) {
+    e.preventDefault();
+    var tb = document.getElementById('tab-body');
+    if (tb) { tb.setAttribute('tabindex', '-1'); tb.focus(); }
+  });
 }
 function bindEye(btn, inp) {
   if (!btn || !inp) return;
@@ -3379,7 +3426,7 @@ var maskSeq = 0;
 function maskedPwHtml(val) {
   maskSeq++;
   var id = 'mk-' + maskSeq;
-  return '<span class="pw-wrap" style="display:inline-flex;gap:4px;align-items:center;vertical-align:middle"><input id="' + id + '" type="password" readonly value="' + esc(val) + '" class="mono" style="width:10em" autocomplete="off"><button class="btn small" data-eyetarget="' + id + '" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></span>';
+  return '<span class="pw-wrap" style="display:inline-flex;gap:4px;align-items:center;vertical-align:middle"><input id="' + id + '" type="password" readonly value="' + esc(val) + '" class="mono" style="width:10em" autocomplete="off" aria-label="Hidden password"><button class="btn small" data-eyetarget="' + id + '" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></span>';
 }
 function auditTextHtml(text) {
   var m = /^(.*password is ")([^"]+)(".*)$/.exec(text);
@@ -3423,7 +3470,7 @@ function bindTab(root) {
   on('wap-run', 'click', function () {
     var el = document.getElementById('wap-cmd');
     var cmd = el ? el.value.trim() : '';
-    if (!/^display\s+\S/i.test(cmd)) { var m = document.getElementById('wap-msg'); if (m) { m.className = 'msg err'; m.textContent = 'Only display … commands are allowed.'; } return; }
+    if (!/^display\s+\S/i.test(cmd)) { var m = document.getElementById('wap-msg'); if (m) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Only display … commands are allowed.'; } return; }
     onWapRun(cmd.replace(/\s+/g, ' '));
   });
   on('wap-copy', 'click', function () {
@@ -3433,11 +3480,11 @@ function bindTab(root) {
   on('sig-load', 'click', onSigLoad);
   on('pubip-check', 'click', function () { S.pubip = null; loadPubIp(); });
   var q = $('#q', root);
-  if (q) q.addEventListener('input', function (e) {
+  if (q) q.addEventListener('input', debounce(function (e) {
     S.qRaw = e.target.value;
     S.q = e.target.value.trim().toLowerCase();
     $('#dev-list', root).innerHTML = deviceRowsHtml();
-  });
+  }, 150));
   var devList = $('#dev-list', root);
   if (devList) devList.addEventListener('click', function (e) {
     var b = e.target && e.target.closest ? e.target.closest('[data-devlabel]') : null;
@@ -3598,7 +3645,7 @@ function paginate(tabKey, html) {
   subs.forEach(function (s, i) { if (s[0] === (S.sub[tabKey] || subs[0][0])) idx = i; });
   S.sub[tabKey] = subs[idx][0];
   var nav = '<div class="toolbar subnav" role="group" aria-label="Sub-page">' + subs.map(function (s, i) {
-    return '<button class="chip" data-subm="' + tabKey + ':' + s[0] + '" aria-pressed="' + (i === idx) + '">' + esc(s[1]) + '</button>';
+    return '<button class="chip" data-subm="' + tabKey + ':' + s[0] + '" aria-current="' + (i === idx) + '">' + esc(s[1]) + '</button>';
   }).join('') + '</div>';
   var wrap = document.createElement('div');
   wrap.innerHTML = nav;
@@ -3606,6 +3653,35 @@ function paginate(tabKey, html) {
   pages[idx].nodes.forEach(function (n) { body.appendChild(n); });
   wrap.appendChild(body);
   return wrap.innerHTML;
+}
+function tabLabel(k) {
+  for (var i = 0; i < TABS.length; i++) if (TABS[i][0] === k) return TABS[i][1];
+  return k;
+}
+function awayNote(myTab, failed) {
+  S.pendingNotice = {
+    tab: myTab,
+    cls: failed ? 'msg err' : 'msg',
+    text: failed ? tabLabel(myTab) + ' save failed while you were away. Try again.'
+      : tabLabel(myTab) + ' operation finished while you were away. Reload data and check.'
+  };
+}
+function showPendingNotice() {
+  if (!S.pendingNotice || S.pendingNotice.tab !== S.tab) return;
+  var n = S.pendingNotice;
+  var body = document.getElementById('tab-body');
+  if (!body) return;
+  var old = document.getElementById('away-note');
+  if (old) { old.className = n.cls; old.textContent = n.text; }
+  else {
+    var d = document.createElement('div');
+    d.id = 'away-note';
+    d.className = n.cls;
+    d.setAttribute('role', n.cls === 'msg err' ? 'alert' : 'status');
+    d.textContent = n.text;
+    body.insertBefore(d, body.firstChild);
+  }
+  S.pendingNotice = null;
 }
 function switchSub(tabKey, key) {
   var subs = SUBS[tabKey];
@@ -3616,6 +3692,10 @@ function switchSub(tabKey, key) {
   try { localStorage.setItem('hgconsole-sub', JSON.stringify(S.sub)); } catch (e) {}
   render();
   restoreTab(S.tab);
+  showPendingNotice();
+  var sb = document.querySelector('#hgconsole [data-sub="' + tabKey + ':' + key + '"]') || document.querySelector('#hgconsole [data-subm="' + tabKey + ':' + key + '"]');
+  if (sb) sb.focus();
+  else { var tb2 = document.getElementById('tab-body'); if (tb2) { tb2.setAttribute('tabindex', '-1'); tb2.focus(); } }
   if ((tabKey === 'diagnostics' && key === 'speed') || tabKey === 'super') checkServerVer();
 }
 var REDUCED = false;
@@ -3660,7 +3740,9 @@ function switchTab(name) {
   render();
   if (keep) restoreTab(name);
   var nb = document.querySelector('#hgconsole [data-tab="' + name + '"]');
-  if (nb && document.activeElement && document.activeElement.getAttribute('role') === 'tab') nb.focus();
+  if (nb) nb.focus();
+  else { var tb = document.getElementById('tab-body'); if (tb) { tb.setAttribute('tabindex', '-1'); tb.focus(); } }
+  showPendingNotice();
   if (name === 'super' || name === 'diagnostics') checkServerVer();
   if (!S.loaded[name]) loadTab(name);
 }
@@ -3680,12 +3762,12 @@ async function loadTab(name) {
   var body = live();
   if (body) body.innerHTML = '<div class="panel"><div class="state"><p class="t">Loading…</p><p>Contacting ' + esc(ROUTER_HOST) + '</p></div></div>';
   try {
-    if (name === 'overview') { await loadDevices(); if (stale()) return; await loadWan(); if (stale()) return; await loadStaQuiet(); if (stale()) return; loadPubIp(); }
-    else if (name === 'wifi') { await loadRadios(); if (stale()) return; await loadWlanInfoOnly(); if (stale()) return; await loadStaQuiet(); if (stale()) return; }
-    else if (name === 'diagnostics') { await loadDevices(); if (stale()) return; await loadWan(); if (stale()) return; await loadSys(); if (stale()) return; await loadSelfTest(); if (stale()) return; }
-    else if (name === 'advanced') { await loadWan(); if (stale()) return; await loadAdvanced(); if (stale()) return; }
-    else if (name === 'network') { await loadWan(); if (stale()) return; await loadRadios(); if (stale()) return; await loadNetwork(); if (stale()) return; }
-    else if (name === 'system') { await loadSys(); if (stale()) return; await loadWan(); if (stale()) return; await loadProvVoipHome(); if (stale()) return; await loadStatusExtra(); if (stale()) return; await loadFwProbe(); if (stale()) return; }
+    if (name === 'overview') { await Promise.all([loadDevices(), loadWan()]); if (stale()) return; await loadStaQuiet(); if (stale()) return; loadPubIp(); }
+    else if (name === 'wifi') { await Promise.all([loadRadios(), loadWlanInfoOnly()]); if (stale()) return; await loadStaQuiet(); if (stale()) return; }
+    else if (name === 'diagnostics') { await Promise.all([loadDevices(), loadWan(), loadSys(), loadSelfTest()]); if (stale()) return; }
+    else if (name === 'advanced') { await Promise.all([loadWan(), loadAdvanced()]); if (stale()) return; }
+    else if (name === 'network') { await Promise.all([loadWan(), loadRadios(), loadNetwork()]); if (stale()) return; }
+    else if (name === 'system') { await Promise.all([loadSys(), loadWan(), loadProvVoipHome(), loadStatusExtra(), loadFwProbe()]); if (stale()) return; }
     else if (name === 'help') { await loadSupport(); if (stale()) return; }
     else if (name === 'super') { if (!S.role) await loadRole(); if (stale()) return; }
     if (stale()) return;
@@ -3741,7 +3823,7 @@ async function onPbc(i, btn) {
   msg.className = 'msg'; msg.textContent = 'Sending…';
   try {
     var err = await startPbc(r);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, err !== '0x0'); return; }
     msg = document.getElementById('msg' + i) || msg;
     if (err === '0x0') msg.className = 'msg ok', msg.textContent = 'PBC active for about 2 minutes. Pair from the device now.';
     else if (err === '0x1') msg.className = 'msg err', msg.textContent = 'Rejected by the router (permissions or WPS off). Check WPS on this radio or try another account.';
@@ -3749,9 +3831,9 @@ async function onPbc(i, btn) {
     else msg.className = 'msg err', msg.textContent = 'Unknown response. Try pairing for 2 minutes; if it fails, WPS is off on this radio.';
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; var lb0 = document.querySelector('#hgconsole [data-pbc="' + i + '"]'); if (lb0) lb0.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     msg = document.getElementById('msg' + i) || msg;
-    msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check it and try again.';
+    msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check the cable or WiFi to the router, then try again.';
   }
   var lb = document.querySelector('#hgconsole [data-pbc="' + i + '"]');
   if (lb) lb.disabled = false;
@@ -3766,7 +3848,7 @@ async function onSaveWifi(i, btn) {
   if (!r || !msg) { saving = false; return; }
   function fail(t) {
     msg = document.getElementById('msg' + i) || msg;
-    msg.className = 'msg err'; msg.textContent = t;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = t;
     var liveBtn = document.querySelector('#hgconsole [data-save="' + i + '"]');
     if (liveBtn) liveBtn.disabled = false;
     saving = false;
@@ -3794,23 +3876,23 @@ async function onSaveWifi(i, btn) {
   }
   if (vals.password != null && vals.password !== '' && wifiAuthKind(r) === 'open') return fail('This radio is detected as open. Clear the password or check the Stock UI.');
   btn.disabled = true;
-  msg.className = 'msg'; msg.textContent = 'Saving…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   try {
     var res = await saveWifi(r, vals, true);
-    if (S.tab !== myTab) { saving = false; return; }
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); saving = false; return; }
     if (!res.ok && withCoverFailed(res)) {
       var pre = await verifyRead(WLAN_PAGE, 'stWlan', parseWlan).catch(rethrowExpired);
-      if (S.tab !== myTab) { saving = false; return; }
+      if (S.tab !== myTab) { awayNote(myTab, !res.ok); saving = false; return; }
       var preR = pre ? pre.filter(function (x) { return x.domain === r.domain; })[0] : null;
       var preSeen = preR && normSsid(preR.ssid) === normSsid(vals.ssid) && preR.enabled === vals.enabled && preR.advertised === vals.advertised;
       if (!preSeen || vals.password != null) res = await saveWifi(r, vals, false);
       else res = { ok: true, code: '0x0', raw: '' };
-      if (S.tab !== myTab) { saving = false; return; }
+      if (S.tab !== myTab) { awayNote(myTab, !res.ok); saving = false; return; }
     }
     msg = document.getElementById('msg' + i) || msg;
     if (res.ok) {
       var vc = await verifyRead(WLAN_PAGE, 'stWlan', parseWlan).catch(rethrowExpired);
-      if (S.tab !== myTab) { saving = false; return; }
+      if (S.tab !== myTab) { awayNote(myTab, !res.ok); saving = false; return; }
       var vr = vc ? vc.filter(function (x) { return x.domain === r.domain; })[0] : null;
       msg = document.getElementById('msg' + i) || msg;
       if (vr) {
@@ -3822,7 +3904,7 @@ async function onSaveWifi(i, btn) {
         var authOk = skipAuth || (vr.beaconType === r.beaconType && vr.authMode === r.authMode && vr.encModes === r.encModes);
         var seen = normSsid(vr.ssid) === normSsid(vals.ssid) && vr.enabled === vals.enabled && vr.advertised === vals.advertised && authOk;
         msg.className = seen ? 'msg ok' : 'msg err';
-        if (!seen) msg.textContent = 'The router replied OK but the values do not match yet. Reload and check.';
+        if (!seen) msg.textContent = 'The router replied OK but the values do not match yet. Reload data and check.';
         else if (r.masked && vals.password == null) msg.textContent = 'Saved and verified. Password unchanged.';
         else if (vals.password != null && vals.password !== '') msg.textContent = 'Saved and verified. The radio reconnects briefly. (password cannot be read back)';
         else msg.textContent = 'Saved and verified. The radio reconnects briefly.';
@@ -3834,14 +3916,14 @@ async function onSaveWifi(i, btn) {
     } else if (res.code === '0x1') {
       msg.className = 'msg err'; msg.textContent = 'Rejected by the router (permissions). Try another account or the Stock UI.';
     } else if (res.code === 'unknown') {
-      msg.className = 'msg err'; msg.textContent = 'Unknown response. Reload and check whether it was saved.';
+      msg.className = 'msg err'; msg.textContent = 'Unknown response. Reload data and check whether it was saved.';
     } else {
       msg.className = 'msg err'; msg.textContent = errText(res.code) + '. Try again or via the Stock UI.';
     }
   } catch (e) {
     if (e && e.expired) { saving = false; return boot(true); }
     msg = document.getElementById('msg' + i) || msg;
-    msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check it and try again.';
+    msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check the cable or WiFi to the router, then try again.';
   }
   var liveBtn = document.querySelector('#hgconsole [data-save="' + i + '"]');
   if (liveBtn) liveBtn.disabled = false;
@@ -3879,10 +3961,10 @@ async function onDelMac(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delMacFilter(domain);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(MAC_PAGE, 'stMacFilter', parseMacFilter, { expectEmpty: true }).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.list.some(function (e) { return e.domain === domain; });
     S.mac = check;
@@ -3895,12 +3977,12 @@ async function onDelMac(domain, btn) {
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('mac-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 async function onAddDhcp() {
@@ -3908,21 +3990,21 @@ async function onAddDhcp() {
   var macEl = document.getElementById('dhcp-mac'), ipEl = document.getElementById('dhcp-ip');
   var msg = document.getElementById('dhcp-msg');
   var mac = (macEl.value || '').trim().replace(/-/g, ':').toUpperCase(), ip = (ipEl.value || '').trim();
-  if (!validMac(mac)) { msg.className = 'msg err'; msg.textContent = 'Invalid MAC format. Example AA:BB:CC:DD:EE:FF.'; return; }
+  if (!validMac(mac)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid MAC format. Example AA:BB:CC:DD:EE:FF.'; return; }
   var ipErr = checkLanIp(ip);
-  if (ipErr) { msg.className = 'msg err'; msg.textContent = ipErr; return; }
+  if (ipErr) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = ipErr; return; }
   if (S.dhcpStatic.some(function (e) { return e.mac === mac || e.ip === ip; })) {
-    msg.className = 'msg err'; msg.textContent = 'MAC or IP already listed.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'MAC or IP already listed.'; return;
   }
-  msg.className = 'msg'; msg.textContent = 'Adding…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var addBtn = document.getElementById('dhcp-add');
   if (addBtn) addBtn.disabled = true;
   try {
     var res = await addDhcpStatic(mac, ip);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DHCPSTATIC_PAGE, 'stDhcp', parseDhcpStatic).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) { return normMac(e.mac) === normMac(mac) && normIp(e.ip) === normIp(ip); });
     S.dhcpStatic = check;
@@ -3936,9 +4018,9 @@ async function onAddDhcp() {
     }
   } catch (e) {
     if (e && e.expired) { var ab0 = document.getElementById('dhcp-add'); if (ab0) ab0.disabled = false; if (addBtn) addBtn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('dhcp-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     var ab1 = document.getElementById('dhcp-add');
     if (ab1) ab1.disabled = false;
     if (addBtn) addBtn.disabled = false;
@@ -3950,10 +4032,10 @@ async function onDelDhcp(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delDhcpStatic(domain);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DHCPSTATIC_PAGE, 'stDhcp', parseDhcpStatic, { expectEmpty: true }).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.dhcpStatic = check;
@@ -3963,16 +4045,16 @@ async function onDelDhcp(domain, btn) {
     var m2 = document.getElementById('dhcp-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
-      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
+      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('dhcp-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 async function onSetDmz(enable) {
@@ -3981,7 +4063,7 @@ async function onSetDmz(enable) {
   var ip = (ipEl.value || '').trim();
   if (enable) {
     var ipErr = checkLanIp(ip);
-    if (ipErr) { msg.className = 'msg err'; msg.textContent = ipErr; return; }
+    if (ipErr) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = ipErr; return; }
   } else {
     ip = (S.dmz[0] && S.dmz[0].ip) || ip;
   }
@@ -3992,16 +4074,16 @@ async function onSetDmz(enable) {
   if (!enable && !existing) { msg.className = 'msg ok'; msg.textContent = 'DMZ is already off.'; return; }
   if (enable && !confirm('Turn on DMZ to ' + ip + '? Every port opens to that host.')) return;
   if (!enable && !confirm('Turn off DMZ?')) return;
-  msg.className = 'msg'; msg.textContent = 'Saving…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   var dmzSet = document.getElementById('dmz-set'), dmzOff = document.getElementById('dmz-off');
   if (dmzSet) dmzSet.disabled = true;
   if (dmzOff) dmzOff.disabled = true;
   try {
     var res = await setDmz(xNode, ip, !!existing, enable);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DMZ_PAGE, 'stDMZInfo', parseDmz).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     S.dmz = check;
     var cur = check.filter(function (e) { return e.domain === xNode || (xNode && e.domain && (e.domain.indexOf(xNode) === 0 || xNode.indexOf(e.domain) === 0)); })[0] || null;
@@ -4014,13 +4096,13 @@ async function onSetDmz(enable) {
     var m2 = document.getElementById('dmz-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? (enable ? 'DMZ on and verified.' : 'DMZ off and verified.') : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? (enable ? 'DMZ on and verified.' : 'DMZ off and verified.') : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { var ds0 = document.getElementById('dmz-set'), do0 = document.getElementById('dmz-off'); if (ds0) ds0.disabled = false; if (do0) do0.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('dmz-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     var ds1 = document.getElementById('dmz-set'), do1 = document.getElementById('dmz-off');
     if (ds1) ds1.disabled = false;
     if (do1) do1.disabled = false;
@@ -4075,17 +4157,17 @@ async function onArpRun() {
   var repeat = (document.getElementById('arp-repeat').value || '').trim();
   var wan = document.getElementById('arp-wan').value;
   var wantEnable = document.getElementById('arp-enable').checked;
-  if (!/^\d+$/.test(interval) || !/^\d+$/.test(repeat)) { msg.className = 'msg err'; msg.textContent = 'Interval and repeat must be numbers.'; return; }
-  if (!wan) { msg.className = 'msg err'; msg.textContent = 'Select a WAN.'; return; }
-  msg.className = 'msg'; msg.textContent = 'Running…';
+  if (!/^\d+$/.test(interval) || !/^\d+$/.test(repeat)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Interval and repeat must be numbers.'; return; }
+  if (!wan) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Select a WAN.'; return; }
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Running…';
   var arpBtn = document.getElementById('arp-run');
   if (arpBtn) arpBtn.disabled = true;
   try {
     var res = await runArpPing({ enable: wantEnable, wan: wan, interval: interval, repeat: repeat });
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(ARPPING_PAGE, 'ArpPingItem', parseArpPing).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) {
       return normInt(e.interval) === normInt(interval) && normInt(e.repeat) === normInt(repeat) && String(e.wan || e.iface || '').trim() === String(wan || '').trim() && !!e.enabled === !!wantEnable;
@@ -4098,9 +4180,9 @@ async function onArpRun() {
     if (m2) { m2.className = seen ? 'msg ok' : 'msg err'; m2.textContent = seen ? 'Running and verified.' : 'Sent but not visible yet. Reload.'; }
   } catch (e) {
     if (e && e.expired) { var ar0 = document.getElementById('arp-run'); if (ar0) ar0.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('arp-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     var ar1 = document.getElementById('arp-run');
     if (ar1) ar1.disabled = false;
   }
@@ -4112,21 +4194,21 @@ async function onSntpSave() {
     enable: document.getElementById('sntp-enable').checked,
     ntp1: ntpVal(1), ntp2: ntpVal(2), ntp3: val('sntp-ntp3'), ntp4: val('sntp-ntp4'), wan: val('sntp-wan')
   };
-  if (![v.ntp1, v.ntp2, v.ntp3, v.ntp4].every(validHost)) { msg.className = 'msg err'; msg.textContent = 'Invalid NTP server format.'; return; }
-  if (v.enable && ![v.ntp1, v.ntp2, v.ntp3, v.ntp4].some(function (x) { return !!x; })) { msg.className = 'msg err'; msg.textContent = 'Enable needs at least one NTP server.'; return; }
-  if (!v.wan) { msg.className = 'msg err'; msg.textContent = 'Select a WAN for SNTP.'; return; }
+  if (![v.ntp1, v.ntp2, v.ntp3, v.ntp4].every(validHost)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid NTP server format.'; return; }
+  if (v.enable && ![v.ntp1, v.ntp2, v.ntp3, v.ntp4].some(function (x) { return !!x; })) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enable needs at least one NTP server.'; return; }
+  if (!v.wan) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Select a WAN for SNTP.'; return; }
   if (!confirm('Save SNTP? A wrong clock corrupts log timestamps and DHCP.')) return;
-  msg.className = 'msg'; msg.textContent = 'Saving…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   var sntpBtn = document.getElementById('sntp-save');
   if (sntpBtn) sntpBtn.disabled = true;
   try {
     var res = await setSntp(v, false);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && (res.code === 'unknown' || String(res.code).indexOf('http-') === 0)) res = await setSntp(v, true);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(SNTP_PAGE, 'stTimeInfo', parseSntp).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = (check.enabled === v.enable) && normSsid(check.ntp1) === normSsid(v.ntp1) && normSsid(check.ntp2) === normSsid(v.ntp2) && normSsid(check.ntp3 || '') === normSsid(v.ntp3) && normSsid(check.ntp4 || '') === normSsid(v.ntp4) && normSsid(check.wan) === normSsid(v.wan);
     S.sntp = check;
@@ -4139,9 +4221,9 @@ async function onSntpSave() {
     }
   } catch (e) {
     if (e && e.expired) { var sn0 = document.getElementById('sntp-save'); if (sn0) sn0.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('sntp-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     var sn1 = document.getElementById('sntp-save');
     if (sn1) sn1.disabled = false;
   }
@@ -4155,7 +4237,7 @@ async function onVoipRestart() {
   if (voipBtn) voipBtn.disabled = true;
   try {
     var res = await restartVoip();
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     msg = document.getElementById('voip-msg') || msg;
     if (res.ok) {
       msg.className = 'msg ok'; msg.textContent = 'Command sent. Wait about a minute, then reload.';
@@ -4166,9 +4248,9 @@ async function onVoipRestart() {
     }
   } catch (e) {
     if (e && e.expired) { var vo0 = document.getElementById('voip-restart'); if (vo0) vo0.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     msg = document.getElementById('voip-msg') || msg;
-    msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check it and try again.';
+    msg.className = 'msg err'; msg.textContent = 'Connection to the router failed. Check the cable or WiFi to the router, then try again.';
     var vo1 = document.getElementById('voip-restart');
     if (vo1) vo1.disabled = false;
     return;
@@ -4282,7 +4364,7 @@ function availSectionHtml() {
   }).join('');
   var reboots = S.avail.filter(function (e) { return e.reboot; }).length;
   return '<h2 class="sec"><span class="n">02</span> Availability (' + S.avail.length + ' record' + (S.avail.length === 1 ? '' : 's') + (reboots ? ', ' + reboots + ' restart' + (reboots === 1 ? '' : 's') : '') + ')</h2>' +
-    '<div class="panel"><div style="overflow-x:auto"><table class="grid"><thead><tr><th>Time</th><th>WAN</th><th>IP</th><th>RX</th><th>Note</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<div class="panel"><div style="overflow-x:auto"><table class="grid" aria-label="Availability"><thead><tr><th>Time</th><th>WAN</th><th>IP</th><th>RX</th><th>Note</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<p class="dim" style="font-size:12px">Recorded when the console opens (at most every 5 minutes). Gaps mean the browser was closed, not an outage.</p></div>';
 }
 function sparkline(vals, opt) {
@@ -4445,7 +4527,7 @@ function histHtml() {
   var ds = S.speedHist.filter(function (h) { return h.down != null; }).map(function (h) { return h.down; });
   var avg = ds.length ? (ds.reduce(function (a, b) { return a + b; }, 0) / ds.length).toFixed(1) : '-';
   return '<h3 style="font-size:14px;margin:14px 0 6px">History (' + S.speedHist.length + ', avg download ' + avg + ' Mbps)</h3>' +
-    '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Time</th><th>Download</th><th>Upload</th><th>Ping</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    '<div style="overflow-x:auto"><table class="grid" aria-label="Speed history"><thead><tr><th>Time</th><th>Download</th><th>Upload</th><th>Ping</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 function dbgStore(text) {
   var lines = String(text || '').split('\n');
@@ -4677,16 +4759,19 @@ async function onLabRun() {
         S.lab.push({ path: LAB_PATHS[i], st: c.st, label: c.label, bytes: t.length, info: c.info, sample: t.slice(0, 2000), dump: labDump(t) });
       } catch (e) {
         if (e && e.expired) {
-          if (msg) { msg.className = 'msg err'; msg.textContent = 'Session expired mid-scan. Sign in again and retry.'; }
           return boot(true);
         }
         S.lab.push({ path: LAB_PATHS[i], st: 'error', label: 'failed', bytes: 0, info: readErr(e), sample: '' });
       }
-      var live = document.getElementById('lab-rows');
-      if (live) { live.innerHTML = labRowsHtml(); bindLabPrev(live); }
+      if ((i + 1) % 10 === 0) {
+        var live = document.getElementById('lab-rows');
+        if (live) { live.innerHTML = labRowsHtml(); bindLabPrev(live); }
+      }
       if (!document.getElementById('lab-run')) break;
       await sleep(400);
     }
+    var liveEnd = document.getElementById('lab-rows');
+    if (liveEnd && S.labGen === myGen) { liveEnd.innerHTML = labRowsHtml(); bindLabPrev(liveEnd); }
     if (msg) {
       var n = S.lab.filter(function (r) { return r.st === 'data' || r.st === 'vars'; }).length;
       msg.className = 'msg ok'; msg.textContent = 'Done. ' + n + ' of ' + LAB_PATHS.length + ' pages have data.';
@@ -4700,7 +4785,7 @@ async function onLabRun() {
 function onLabCopy() {
   var msg = document.getElementById('lab-msg');
   if (!S.lab.length) {
-    if (msg) { msg.className = 'msg err'; msg.textContent = 'No results yet. Run a scan first.'; }
+    if (msg) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'No results yet. Run a scan first.'; }
     return;
   }
   copyText(S.lab.map(function (r) { return r.path + ' | ' + r.label + ' | ' + r.bytes + ' | ' + (r.info || '-'); }).join('\n'), msg, S.lab.length + ' lines copied. Paste it into your report.');
@@ -4718,7 +4803,7 @@ async function onStaQuery() {
     restoreTab(S.tab);
     var m2 = document.getElementById('sta-msg');
     if (m2) {
-      m2.className = list.length ? 'msg ok' : 'msg err';
+      m2.className = list.length ? 'msg ok' : 'msg';
       m2.textContent = list.length ? list.length + ' STA found.' : 'No STA, or the query was rejected.';
     }
   } catch (e) {
@@ -4736,7 +4821,7 @@ async function onNapQuery() {
       var radar = await fetchSmart(RADAR_PAGE);
       var mode = jsVar(radar, 'WlanWorkMode');
       if (mode === '1' || mode === '2' || mode === '3') {
-        msg.className = 'msg err'; msg.textContent = 'Radio busy (radar/scan). Try again later.';
+        msg.className = 'msg err'; msg.textContent = 'Radio busy (radar or scan). Wait a minute, then try again.';
         return;
       }
     } catch (e) { if (e && e.expired) throw e; }
@@ -4749,7 +4834,7 @@ async function onNapQuery() {
     restoreTab(S.tab);
     var m2 = document.getElementById('nap-msg');
     if (m2) {
-      m2.className = list.length ? 'msg ok' : 'msg err';
+      m2.className = list.length ? 'msg ok' : 'msg';
       m2.textContent = list.length ? list.length + ' AP found.' : 'No AP, or the query was rejected.';
     }
   } catch (e) {
@@ -4794,19 +4879,19 @@ async function doSetDns(dns1, dns2) {
   var myTab = S.tab;
   var msg = document.getElementById('dns-msg');
   if (!validDnsIp(dns1) || (dns2 && !validDnsIp(dns2))) {
-    msg.className = 'msg err'; msg.textContent = 'Invalid DNS format.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid DNS format.'; return;
   }
-  msg.className = 'msg'; msg.textContent = 'Saving…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   var dnsBtns = [];
   ['dns-custom', 'dns-restore'].forEach(function (id) { var b = document.getElementById(id); if (b) { b.disabled = true; dnsBtns.push(b); } });
   Array.prototype.forEach.call(document.querySelectorAll('[data-dnspreset]'), function (b) { b.disabled = true; dnsBtns.push(b); });
   function dnsEnable() { dnsBtns.forEach(function (b) { if (b.isConnected) b.disabled = false; }); ['dns-custom', 'dns-restore'].forEach(function (id) { var b = document.getElementById(id); if (b) b.disabled = false; }); Array.prototype.forEach.call(document.querySelectorAll('[data-dnspreset]'), function (b) { b.disabled = false; }); }
   try {
     var res = await setDns(dns1, dns2);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = normIp(check.dns1) === normIp(dns1) && normIp(check.dns2 || '') === normIp(dns2 || '');
     S.dhcpSrvFull = check; S.dns = [check.dns1, check.dns2];
@@ -4819,9 +4904,9 @@ async function doSetDns(dns1, dns2) {
     }
   } catch (e) {
     if (e && e.expired) { dnsEnable(); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('dns-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     dnsEnable();
   }
 }
@@ -4860,10 +4945,10 @@ async function onDhcpSrvSave() {
     dns1: S.dhcpSrvFull ? S.dhcpSrvFull.dns1 : '', dns2: S.dhcpSrvFull ? S.dhcpSrvFull.dns2 : ''
   };
   if (!validIp(v.gw) || !validIp(v.mask) || !validIp(v.start) || !validIp(v.end)) {
-    msg.className = 'msg err'; msg.textContent = 'Invalid IP format.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid IP format.'; return;
   }
   if (!/^\d+$/.test(v.lease) || +v.lease < 60 || +v.lease > 9999999) {
-    msg.className = 'msg err'; msg.textContent = 'Lease must be 60 to 9999999 seconds.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Lease must be 60 to 9999999 seconds.'; return;
   }
   var srvBtn = document.getElementById('dhcp-srv-save');
   if (srvBtn) srvBtn.disabled = true;
@@ -4874,7 +4959,7 @@ async function onDhcpSrvSave() {
     if (e && e.expired) { enableBtn('dhcp-srv-save', srvBtn); return boot(true); }
     freshDhcp = null;
   }
-  if (S.tab !== myTab) return;
+  if (S.tab !== myTab) { awayNote(myTab, false); return; }
   if (!freshDhcp) { msg.className = 'msg err'; msg.textContent = 'Could not read the current DHCP config. Reload and try again.'; enableBtn('dhcp-srv-save', srvBtn); return; }
   S.dhcpSrvFull = freshDhcp;
   v.dns1 = freshDhcp.dns1; v.dns2 = freshDhcp.dns2;
@@ -4882,10 +4967,10 @@ async function onDhcpSrvSave() {
   msg.className = 'msg'; msg.textContent = 'Saving…';
   try {
     var res = await setDhcpSrv(v);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DHCPSRV_FULL_PAGE, 'dhcpmainst', parseDhcpServer).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = normIp(check.start) === normIp(v.start) && normIp(check.end) === normIp(v.end) && normIp(check.gw) === normIp(v.gw) && normIp(check.mask) === normIp(v.mask) && String(check.enabled || '') === (v.enable ? '1' : '0') && normInt(check.lease) === normInt(v.lease) && normIp(check.dns1 || '') === normIp(v.dns1) && normIp(check.dns2 || '') === normIp(v.dns2);
     S.dhcpSrvFull = check;
@@ -4894,13 +4979,13 @@ async function onDhcpSrvSave() {
     var m2 = document.getElementById('dhcpsrv-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('dhcp-srv-save', srvBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('dhcpsrv-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('dhcp-srv-save', srvBtn);
   }
 }
@@ -4909,20 +4994,20 @@ async function onDnsHostAdd() {
   var ipEl = document.getElementById('host-ip'), nmEl = document.getElementById('host-name');
   var msg = document.getElementById('host-msg');
   var ip = (ipEl.value || '').trim(), name = (nmEl.value || '').trim().toLowerCase();
-  if (!validIp(ip)) { msg.className = 'msg err'; msg.textContent = 'Invalid IP format.'; return; }
-  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) { msg.className = 'msg err'; msg.textContent = 'Invalid domain format.'; return; }
-  if (S.dnsHosts.length >= 20) { msg.className = 'msg err'; msg.textContent = 'List is full (max 20 entries).'; return; }
-  msg.className = 'msg'; msg.textContent = 'Adding…';
+  if (!validIp(ip)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid IP format.'; return; }
+  if (!/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid domain format.'; return; }
+  if (S.dnsHosts.length >= 20) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'List is full (max 20 entries).'; return; }
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var hostBtn = document.getElementById('host-add');
   if (hostBtn) hostBtn.disabled = true;
   try {
     var res = await addDnsHost(ip, name, DNSHOSTS_PAGE);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code === 'http-404') res = await addDnsHost(ip, name, DNSHOSTS_ALT_PAGE);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DNSHOSTS_LIST_PAGE, 'DnsHostsItemClass', parseDnsHosts).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) { return String(e.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase() && normIp(e.ip) === normIp(ip); });
     S.dnsHosts = check;
@@ -4932,13 +5017,13 @@ async function onDnsHostAdd() {
     var m2 = document.getElementById('host-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('host-add', hostBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('host-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('host-add', hostBtn);
   }
 }
@@ -4948,10 +5033,10 @@ async function onDnsHostDel(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delDnsHost(domain);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DNSHOSTS_LIST_PAGE, 'DnsHostsItemClass', parseDnsHosts, { expectEmpty: true }).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.dnsHosts = check;
@@ -4961,16 +5046,16 @@ async function onDnsHostDel(domain, btn) {
     var m2 = document.getElementById('host-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
-      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
+      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('host-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 function wanForwards() {
@@ -4986,25 +5071,25 @@ async function onPortAdd() {
   var desc = val('pm-desc'), client = val('pm-client');
   var proto = document.getElementById('pm-proto').value;
   var inPort = val('pm-inport'), exPort = val('pm-export');
-  if (!desc) { msg.className = 'msg err'; msg.textContent = 'Enter a rule name.'; return; }
+  if (!desc) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enter a rule name.'; return; }
   var ipErr = checkLanIp(client);
-  if (ipErr) { msg.className = 'msg err'; msg.textContent = ipErr; return; }
+  if (ipErr) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = ipErr; return; }
   if (!/^\d+$/.test(inPort) || +inPort < 1 || +inPort > 65535 || !/^\d+$/.test(exPort) || +exPort < 1 || +exPort > 65535) {
-    msg.className = 'msg err'; msg.textContent = 'Port must be 1 to 65535.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Port must be 1 to 65535.'; return;
   }
   var w = wanForwards();
   if (!w) { msg.className = 'msg err'; msg.textContent = 'WAN domain unreadable. Reload the console and try again.'; return; }
   var risky = ['21', '22', '23', '53', '80', '443', '5060'].indexOf(exPort) >= 0;
   if (!confirm((risky ? 'Port ' + exPort + ' is a common service port. ' : '') + 'Open port ' + exPort + ' to ' + client + '?')) return;
-  msg.className = 'msg'; msg.textContent = 'Adding…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var pmBtn = document.getElementById('pm-add');
   if (pmBtn) pmBtn.disabled = true;
   try {
     var res = await addPortMap(w.domain, { desc: desc, client: client, proto: proto, inPort: inPort, exPort: exPort + ':' + exPort });
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(PORTMAP_PAGE, 'stPortMap', parsePortMap).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) {
       if (normIp(e.client) !== normIp(client) || normSsid(e.desc) !== normSsid(desc)) return false;
@@ -5019,13 +5104,13 @@ async function onPortAdd() {
     var m2 = document.getElementById('pm-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('pm-add', pmBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('pm-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('pm-add', pmBtn);
   }
 }
@@ -5035,10 +5120,10 @@ async function onPortDel(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delPortMap(domain);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(PORTMAP_PAGE, 'stPortMap', parsePortMap, { expectEmpty: true }).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.portmaps = check;
@@ -5048,16 +5133,16 @@ async function onPortDel(domain, btn) {
     var m2 = document.getElementById('pm-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
-      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
+      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('pm-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 async function onFirewallSet() {
@@ -5073,10 +5158,10 @@ async function onFirewallSet() {
   if (fwBtn) fwBtn.disabled = true;
   try {
     var res = await setFirewall(level);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.level === level;
     S.firewallFull = check;
@@ -5086,13 +5171,13 @@ async function onFirewallSet() {
     var m2 = document.getElementById('fw-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('fw-set', fwBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('fw-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('fw-set', fwBtn);
   }
 }
@@ -5107,20 +5192,20 @@ async function onWlanAdvSave(band, btn) {
     regdom: val('wa-' + band + '-regdom')
   };
   if (!/^\d+$/.test(vals.channel) || +vals.channel < 0 || +vals.channel > 165) {
-    msg.className = 'msg err'; msg.textContent = 'Channel must be 0 to 165.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Channel must be 0 to 165.'; return;
   }
-  if (!vals.regdom) { msg.className = 'msg err'; msg.textContent = 'Country is required.'; return; }
+  if (!vals.regdom) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Country is required.'; return; }
   var wantBand = band === '2G' ? '2.4G' : '5G';
   var r = S.radios.filter(function (x) { return x.band === wantBand; })[0];
   if (!r) { msg.className = 'msg err'; msg.textContent = 'Radio ' + band + ' not found. Reload data and try again.'; return; }
   btn.disabled = true;
-  msg.className = 'msg'; msg.textContent = 'Saving…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   try {
     var res = await setWlanAdv(r.domain, band === '2G' ? '1' : '2', vals);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var vc2 = await verifyRead(WLANADV_PAGE + '?' + band, 'stWlanWifi', parseWlanAdv).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     var vr2 = vc2 ? vc2.filter(function (x) { return x.domain === r.domain; })[0] || null : null;
     if (vr2) S.wlanAdv[band] = vr2;
     snapTab(S.tab);
@@ -5131,16 +5216,16 @@ async function onWlanAdvSave(band, btn) {
       var chanOk = !!vr2 && (vals.autoch || normInt(vr2.channel) === normInt(vals.channel));
       var seen2 = !!vr2 && chanOk && normSsid(vr2.regdom) === normSsid(vals.regdom) && normInt(vr2.power) === normInt(vals.power) && !!vr2.autoch === !!vals.autoch && normInt(vr2.ht20) === normInt(vals.ht20);
       m2.className = seen2 ? 'msg ok' : 'msg err';
-      m2.textContent = seen2 ? 'Saved and verified. The radio reconnects briefly.' : 'The router replied OK but the values do not match yet. Reload and check.';
+      m2.textContent = seen2 ? 'Saved and verified. The radio reconnects briefly.' : 'The router replied OK but the values do not match yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('wa-msg-' + band);
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 async function onParentalAdd() {
@@ -5149,16 +5234,16 @@ async function onParentalAdd() {
   var mac = (document.getElementById('parental-mac').value || '').trim().replace(/-/g, ':').toUpperCase();
   var desc = (document.getElementById('parental-desc').value || '').trim();
   var tpl = document.getElementById('parental-tpl').value;
-  if (!validMac(mac)) { msg.className = 'msg err'; msg.textContent = 'Invalid MAC format.'; return; }
-  msg.className = 'msg'; msg.textContent = 'Adding…';
+  if (!validMac(mac)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid MAC format.'; return; }
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var pcBtn = document.getElementById('parental-add');
   if (pcBtn) pcBtn.disabled = true;
   try {
     var res = await addParental(mac, desc, tpl);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(PARENTAL_INFO_PAGE, 'ChildListClass', parseParental).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.rules.some(function (e) { return normMac(e.mac) === normMac(mac) && normSsid(e.desc) === normSsid(desc) && normInt(String(e.tpl || '').split('.').pop()) === normInt(String(tpl).split('.').pop()); });
     S.parental = check;
@@ -5168,13 +5253,13 @@ async function onParentalAdd() {
     var m2 = document.getElementById('parental-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('parental-add', pcBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('parental-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('parental-add', pcBtn);
   }
 }
@@ -5184,10 +5269,10 @@ async function onParentalDel(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delParental(domain);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(PARENTAL_INFO_PAGE, 'ChildListClass', parseParental, { expectEmpty: true }).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.rules.some(function (e) { return e.domain === domain; });
     S.parental = check;
@@ -5197,16 +5282,16 @@ async function onParentalDel(domain, btn) {
     var m2 = document.getElementById('parental-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
-      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
+      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('parental-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 async function onDdnsAdd() {
@@ -5217,20 +5302,20 @@ async function onDdnsAdd() {
     user: val('ddns-user'), pass: document.getElementById('ddns-pass').value || '', host: val('ddns-host')
   };
   if (!vals.domain || !vals.user || !vals.pass || !vals.host) {
-    msg.className = 'msg err'; msg.textContent = 'Domain, user, password, host are required.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Domain, user, password, host are required.'; return;
   }
   var wanDomain = document.getElementById('ddns-wan').value;
-  if (!wanDomain) { msg.className = 'msg err'; msg.textContent = 'Select a WAN.'; return; }
+  if (!wanDomain) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Select a WAN.'; return; }
   if (!confirm('Add DDNS? The password goes to the router inside the URL (firmware limit) and may stay in router logs, DevTools, and proxy logs.')) return;
-  msg.className = 'msg'; msg.textContent = 'Adding…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var ddnsBtn = document.getElementById('ddns-add');
   if (ddnsBtn) ddnsBtn.disabled = true;
   try {
     var res = await addDdns(wanDomain, vals);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DDNS_PAGE, 'stDdns', parseDdns).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = check.some(function (e) { return normSsid(e.name) === normSsid(vals.domain) && normSsid(e.user) === normSsid(vals.user) && normSsid(e.provider) === normSsid(vals.provider) && normSsid(e.host) === normSsid(vals.host); });
     S.ddns = check;
@@ -5240,13 +5325,13 @@ async function onDdnsAdd() {
     var m2 = document.getElementById('ddns-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? 'Saved and verified.' : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('ddns-add', ddnsBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('ddns-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('ddns-add', ddnsBtn);
   } finally {
     vals.pass = '';
@@ -5259,10 +5344,10 @@ async function onDdnsDel(domain, btn) {
   btn.disabled = true;
   try {
     var res = await delDdns(domain);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(DDNS_PAGE, 'stDdns', parseDdns, { expectEmpty: true }).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var gone = !check.some(function (e) { return e.domain === domain; });
     S.ddns = check;
@@ -5272,16 +5357,16 @@ async function onDdnsDel(domain, btn) {
     var m2 = document.getElementById('ddns-msg');
     if (m2) {
       m2.className = gone ? 'msg ok' : 'msg err';
-      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there.';
+      m2.textContent = gone ? 'Deleted and verified.' : 'Router replied OK but the entry is still there. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     snapTab(S.tab);
     render();
     restoreTab(S.tab);
     var m3 = document.getElementById('ddns-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
   }
 }
 function onLoidToggle() {
@@ -5307,10 +5392,10 @@ async function onUpnpToggle() {
   if (upnpBtn) upnpBtn.disabled = true;
   try {
     var res = await setUpnp(target);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var check = await verifyRead(UPNP_PAGE, 'enblMainUpnp', parseUpnp).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var mainOk = !check.hasMain || check.main === target;
     var slvOk = !check.hasSlv || check.slv === target;
@@ -5322,15 +5407,15 @@ async function onUpnpToggle() {
     var m2 = document.getElementById('upnp-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? ('UPnP ' + (target ? 'on' : 'off') + ' and verified.') : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? ('UPnP ' + (target ? 'on' : 'off') + ' and verified.') : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('upnp-toggle', upnpBtn); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('upnp-msg');
     if (m3) {
-      if (e.message === 'partial') { m3.className = 'msg err'; m3.textContent = 'UPnP partially applied. Main and slave differ. Reload and check.'; }
-      else { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+      if (e.message === 'partial') { m3.className = 'msg err'; m3.textContent = 'UPnP partially applied. Main and slave differ. Reload data and check.'; }
+      else { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     }
     enableBtn('upnp-toggle', upnpBtn);
   }
@@ -5359,17 +5444,18 @@ function onAccPwSave() {
   var oldPw = document.getElementById('acc-old').value || '';
   var nw = document.getElementById('acc-new').value || '';
   var nw2 = document.getElementById('acc-new2').value || '';
-  if (!oldPw || !nw) { msg.className = 'msg err'; msg.textContent = 'Enter the old and new passwords.'; return; }
-  if (nw !== nw2) { msg.className = 'msg err'; msg.textContent = 'New password and confirmation do not match.'; return; }
-  if (nw.length < 6) { msg.className = 'msg err'; msg.textContent = 'New password must be at least 6 characters.'; return; }
-  if (/[\\/+]/.test(nw)) { msg.className = 'msg err'; msg.textContent = 'Avoid the characters \\ / + (rejected by firmware).'; return; }
+  if (!oldPw || !nw) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enter the old and new passwords.'; return; }
+  if (nw !== nw2) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'New password and confirmation do not match.'; return; }
+  if (nw.length < 6) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'New password must be at least 6 characters.'; return; }
+  if (/[\\/+]/.test(nw)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Avoid the characters \\ / + (rejected by firmware).'; return; }
+  msg.setAttribute('role', 'status');
   copyText(nw, msg, 'New password valid and copied. The console deliberately does not submit directly: how the firmware encodes the password and the account node are unverified, and a wrong value can lock the router. Open the Stock UI below and paste the password there.');
   ['acc-old', 'acc-new', 'acc-new2'].forEach(function (id) { var el = document.getElementById(id); if (el) el.value = ''; });
 }
 async function onAclToggle(which) {
   var myTab = S.tab;
   var msg = document.getElementById('acl-msg');
-  if (!S.acl) { msg.className = 'msg err'; msg.textContent = 'Status not read yet.'; return; }
+  if (!S.acl) { msg.className = 'msg err'; msg.textContent = 'Status not read yet. Choose Reload data, then try again.'; return; }
   var target = which === 'lan' ? !S.acl.telnetLan : !S.acl.telnetWifi;
   if (target && !confirm('Turn on Telnet ' + (which === 'lan' ? 'LAN' : 'WiFi') + '? Port 23 opens with the current root password.')) return;
   msg.className = 'msg'; msg.textContent = 'Saving…';
@@ -5378,11 +5464,11 @@ async function onAclToggle(which) {
   if (aclWifi) aclWifi.disabled = true;
   try {
     var res = await setAcl(which, target);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, !res.ok); return; }
     if (!res.ok && res.code !== 'unknown') throw new Error(errText(res.code));
     var sentHttp = S.acl ? !!S.acl.httpWifi : null;
     var check = await verifyRead(ACL_PAGE, 'stAclInfo', parseAcl).catch(rethrowExpired);
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, false); return; }
     if (!check) throw new Error('verify-unreadable');
     var seen = (which === 'lan' ? check.telnetLan : check.telnetWifi) === target;
     var httpSame = sentHttp == null || !!check.httpWifi === sentHttp;
@@ -5393,13 +5479,13 @@ async function onAclToggle(which) {
     var m2 = document.getElementById('acl-msg');
     if (m2) {
       m2.className = seen ? 'msg ok' : 'msg err';
-      m2.textContent = seen ? ('Telnet ' + (which === 'lan' ? 'LAN' : 'WiFi') + ' ' + (target ? 'on' : 'off') + ' and verified.' + (httpSame ? '' : ' Warning: HTTP WiFi changed.')) : 'Router replied OK but not visible yet.';
+      m2.textContent = seen ? ('Telnet ' + (which === 'lan' ? 'LAN' : 'WiFi') + ' ' + (target ? 'on' : 'off') + ' and verified.' + (httpSame ? '' : ' Warning: HTTP WiFi changed.')) : 'Router replied OK but not visible yet. Reload data and check.';
     }
   } catch (e) {
     if (e && e.expired) { enableBtn('acl-lan'); enableBtn('acl-wifi'); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('acl-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Failed (' + (e.message || 'network') + '). Try again.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     enableBtn('acl-lan'); enableBtn('acl-wifi');
   }
 }
@@ -5442,7 +5528,7 @@ async function onProfileSave() {
     var back = loadProfiles();
     return back.some(function (x) { return x.name === name; });
   }).catch(function () { return false; });
-  if (S.tab !== myTab) return;
+  if (S.tab !== myTab) { awayNote(myTab, saved !== true); return; }
   if (saved === 'dup') { msg = document.getElementById('prof-msg') || msg; msg.className = 'msg err'; msg.textContent = 'Profile "' + name + '" already exists.'; enableBtn('prof-save'); return; }
   if (saved === 'full') { msg = document.getElementById('prof-msg') || msg; msg.className = 'msg err'; msg.textContent = 'Profile list is full (max 50). Delete one first.'; enableBtn('prof-save'); return; }
   if (saved) dropDraft(S.tab); else snapTab(S.tab);
@@ -5490,7 +5576,7 @@ async function onProfileApply(i, btn) {
       if (!c) return false;
       S.dhcpSrvFull = c;
       return normIp(c.dns1) === normIp(dnsSrc[0]) && normIp(c.dns2 || '') === normIp(dnsSrc[1] || '');
-    }); if (S.tab !== myTab) return; }
+    }); if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; } }
     if (p.dhcp) {
       var dd = Object.assign({}, p.dhcp);
       if (dnsSrc) { dd.dns1 = dnsSrc[0]; dd.dns2 = dnsSrc[1]; }
@@ -5503,14 +5589,14 @@ async function onProfileApply(i, btn) {
           String(c.enabled || '') === (dd.enable ? '1' : '0') && normInt(c.lease) === normInt(dd.lease) &&
           normIp(c.dns1 || '') === normIp(dd.dns1) && normIp(c.dns2 || '') === normIp(dd.dns2 || '');
       });
-      if (S.tab !== myTab) return;
+      if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; }
     }
     if (p.firewall) { await step('Firewall', function () { return setFirewall(p.firewall.level); }, async function () {
       var c = await verifyRead(FIREWALL_PAGE, 'FltsecLevel', parseFirewallFull).catch(rethrowExpired);
       if (!c) return false;
       S.firewallFull = c;
       return c.level === p.firewall.level;
-    }); if (S.tab !== myTab) return; }
+    }); if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; } }
     if (p.upnp) { await step('UPnP', function () { return setUpnp(p.upnp.on); }, async function () {
       var c = await verifyRead(UPNP_PAGE, 'enblMainUpnp', parseUpnp).catch(rethrowExpired);
       if (!c) return false;
@@ -5518,7 +5604,7 @@ async function onProfileApply(i, btn) {
       var mOk = !c.hasMain || c.main === p.upnp.on;
       var sOk = !c.hasSlv || c.slv === p.upnp.on;
       return (c.hasMain || c.hasSlv) && mOk && sOk;
-    }); if (S.tab !== myTab) return; }
+    }); if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; } }
     if (p.wlanAdv) {
       var bands = Object.keys(p.wlanAdv);
       for (var b = 0; b < bands.length; b++) {
@@ -5544,13 +5630,13 @@ async function onProfileApply(i, btn) {
           return chanOk && normSsid(vr.regdom) === normSsid(wVals.regdom) && normInt(vr.power) === normInt(wVals.power) &&
             !!vr.autoch === !!wVals.autoch && normInt(vr.ht20) === normInt(wVals.ht20);
         });
-        if (S.tab !== myTab) return;
+        if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; }
       }
     }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; }
     S.loaded.network = false;
     await loadTab('network');
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, fail.length > 0); return; }
     var m2 = document.getElementById('prof-msg');
     if (m2) {
       m2.className = fail.length ? 'msg err' : 'msg ok';
@@ -5558,7 +5644,7 @@ async function onProfileApply(i, btn) {
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     if (btn) btn.disabled = false;
     var m3 = document.getElementById('prof-msg');
     if (m3) { m3.className = 'msg err'; m3.textContent = 'Stopped: ' + (e.message || 'network') + '.'; }
@@ -5578,14 +5664,14 @@ async function onProfileDel(i) {
     fresh.forEach(function (x, k) { if (x.name === delName && idx < 0) idx = k; });
     if (idx >= 0) { fresh.splice(idx, 1); saveJSON(PROFILES_KEY, fresh); }
   }).catch(function () {});
-  if (S.tab !== myTab) return;
+  if (S.tab !== myTab) { awayNote(myTab, false); return; }
   dropDraft(S.tab);
   render();
 }
 function onProfileExport() {
   var msg = document.getElementById('prof-msg');
   var list = loadProfiles();
-  if (!list.length) { msg.className = 'msg err'; msg.textContent = 'No profiles yet.'; return; }
+  if (!list.length) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'No profiles yet. Fill the form and choose Save profile.'; return; }
   var blob = new Blob([JSON.stringify(list)], { type: 'application/json' });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -5630,7 +5716,7 @@ function onProfileImport(ev) {
         m2.textContent = savedN === ok.length ? ok.length + ' profiles imported.' : 'Saved ' + savedN + ' of ' + ok.length + ' profiles. Storage is full or blocked.';
       }
     } catch (e) {
-      msg.className = 'msg err'; msg.textContent = 'File is not a valid profile.';
+      msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'File is not a valid profile. Pick a file exported by this console.';
     }
     ev.target.value = '';
   };
@@ -5663,7 +5749,7 @@ function cfgCliHtml() {
   var t = S.cfgTelnet;
   var tline = t ? ('Telnet: ' + (t.access === '1' ? 'ACTIVE port ' + (t.port || '23') + ' (try root / adminHW)' : 'off')) : 'Telnet status not read.';
   return '<p class="dim" style="margin:12px 0 6px">CLI accounts (Telnet/serial):</p>' +
-    '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Account</th><th>Mode</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<div style="overflow-x:auto"><table class="grid" aria-label="Crack targets"><thead><tr><th>Account</th><th>Mode</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<p class="dim" style="font-size:12px">' + esc(tline) + '</p>';
 }
 function onCrackOpen(cli, user) {
@@ -5680,21 +5766,25 @@ function onCrackOpen(cli, user) {
   row.style.display = '';
   row.scrollIntoView({ block: 'nearest' });
 }
-function onCrackStop() { if (crackJob) crackJob.stop = true; }
+function onCrackStop() {
+  var msg = document.getElementById('cfg-crack-msg');
+  if (crackJob) crackJob.stop = true;
+  else if (msg) { msg.className = 'msg'; msg.textContent = 'Nothing is running.'; }
+}
 async function onCrackStart() {
   var t = S.crackTarget;
   var msg = document.getElementById('cfg-crack-msg');
   var bar = document.getElementById('cfg-crack-bar');
-  if (!t) { msg.className = 'msg err'; msg.textContent = 'Pick a target first (the Crack button).'; return; }
-  if (crackJob) return;
+  if (!t) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Pick a target first (the Crack button).'; return; }
+  if (crackJob) { msg.className = 'msg'; msg.textContent = 'A scan is already running. Choose Stop first to restart it.'; return; }
   var cands = [], seen = {};
   if (document.getElementById('cfg-crack-def').checked) cands = cands.concat(CRACK_DEFAULTS);
   document.getElementById('cfg-crack-words').value.split(/\r?\n/).forEach(function (w) { w = w.trim(); if (w) cands.push(w); });
   cands = cands.filter(function (w) { if (seen[w]) return false; seen[w] = 1; return true; });
-  if (!cands.length) { msg.className = 'msg err'; msg.textContent = 'The list is empty. Add passwords or keep the built-in list on.'; return; }
+  if (!cands.length) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'The list is empty. Add passwords or keep the built-in list on.'; return; }
   crackJob = { stop: false };
   var t0 = Date.now(), i;
-  msg.className = 'msg'; msg.textContent = 'Running…';
+  msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Running…';
   for (i = 0; i < cands.length; i++) {
     if (crackJob.stop || !document.getElementById('cfg-crack-go')) break;
     var hex = '';
@@ -5727,7 +5817,7 @@ function hcLineFor(t) {
 }
 function onHcCopyBtn() {
   var t = S.crackTarget;
-  if (!t) { var m0 = document.getElementById('cfg-crack-msg'); if (m0) { m0.className = 'msg err'; m0.textContent = 'Pick a target first (the Crack button).'; } return; }
+  if (!t) { var m0 = document.getElementById('cfg-crack-msg'); if (m0) { m0.className = 'msg err'; m0.setAttribute('role', 'alert'); m0.textContent = 'Pick a target first (the Crack button).'; } return; }
   copyText(hcLineFor(t), document.getElementById('cfg-crack-msg'), 'Hashcat line copied (mode 10900).');
 }
 function onHcRow(cli, user) {
@@ -5781,9 +5871,9 @@ function cfgAnalysisHtml(xml) {
   else noteHtml = esc('telecomadmin plaintext: ') + maskedPwHtml(tele.pw);
   var findings = auditFindings(users, S.cfgCli || [], S.cfgTelnet, wifi, wpsActive());
   var encFields = cfgEncFields(xml);
-  var encHtml = encFields.length ? '<p class="dim" style="margin:12px 0 6px">Encrypted fields read (' + encFields.length + '):</p><div style="overflow-x:auto"><table class="grid"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>' + encFields.map(function (e) { return '<tr><td data-h="Field" class="mono">' + esc(e.ctx) + '</td><td data-h="Value">' + maskedPwHtml(e.val) + '</td></tr>'; }).join('') + '</tbody></table></div><p class="dim" style="font-size:12px">Includes PPPoE and broadband passwords. Do not share.</p>' : '';
-  return auditHtml(findings) + '<div style="overflow-x:auto"><table class="grid"><thead><tr><th>Account</th><th>Role</th><th>Active</th><th>Password</th><th></th></tr></thead><tbody>' + urows + '</tbody></table></div>' +
-    '<div style="overflow-x:auto;margin-top:8px"><table class="grid"><thead><tr><th>Radio</th><th>SSID</th><th>Password</th></tr></thead><tbody>' + wrows + '</tbody></table></div>' +
+  var encHtml = encFields.length ? '<p class="dim" style="margin:12px 0 6px">Encrypted fields read (' + encFields.length + '):</p><div style="overflow-x:auto"><table class="grid" aria-label="Encrypted fields"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>' + encFields.map(function (e) { return '<tr><td data-h="Field" class="mono">' + esc(e.ctx) + '</td><td data-h="Value">' + maskedPwHtml(e.val) + '</td></tr>'; }).join('') + '</tbody></table></div><p class="dim" style="font-size:12px">Includes PPPoE and broadband passwords. Do not share.</p>' : '';
+  return auditHtml(findings) + '<div style="overflow-x:auto"><table class="grid" aria-label="Config accounts"><thead><tr><th>Account</th><th>Role</th><th>Active</th><th>Password</th><th></th></tr></thead><tbody>' + urows + '</tbody></table></div>' +
+    '<div style="overflow-x:auto;margin-top:8px"><table class="grid" aria-label="Config WiFi"><thead><tr><th>Radio</th><th>SSID</th><th>Password</th></tr></thead><tbody>' + wrows + '</tbody></table></div>' +
     '<p class="dim" style="font-size:12px">' + noteHtml + '</p>' + encHtml + cfgCliHtml();
 }
 var QUICK_DEFAULTS = ['admin', 'adminHW', 'telecomadmin', 'admintelecom', 'support', 'Support', 'root', 'user', 'guest', 'password', 'password123', 'admin123', '12345678', 'superadmin', 'huawei123', 'nE7jA%5m'];
@@ -5855,7 +5945,7 @@ async function runQuickDefaults(msg) {
 async function onCfgLive() {
   var msg = document.getElementById('cfg-an-msg');
   if (!msg) return;
-  if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin).'; return; }
+  if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin). Log out, then sign in as Support.'; return; }
   msg.className = 'msg'; msg.textContent = 'Downloading config from the router…';
   var text = '';
   try { text = await fetchConfigText(); }
@@ -5882,7 +5972,7 @@ function onCfgAnalyze() {
     var enc = buf.length >= 8 && (new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint32(0, true) === 1 || (buf[0] === 0x67 && buf[1] === 0x66 && buf[2] === 0x63 && buf[3] === 0x71));
     function proceed(text) {
       if (text.length > 20000000) { msg.className = 'msg err'; msg.textContent = 'Decoded config too big (max 20 MB).'; return; }
-      if (text.indexOf('InternetGatewayDevice') < 0 || text.length < 1000) { msg.className = 'msg err'; msg.textContent = 'Not a valid config file.'; return; }
+      if (text.indexOf('InternetGatewayDevice') < 0 || text.length < 1000) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Not a valid config file. Pick a file exported by this console.'; return; }
       cfgIngest(text, f.name);
       cfgShowResults();
       msg.className = 'msg ok'; msg.textContent = f.name + ' read (' + text.length + ' byte)' + (enc ? ', decrypted' : '') + '.';
@@ -5890,7 +5980,7 @@ function onCfgAnalyze() {
     }
     if (enc) {
       msg.textContent = 'Decrypting encrypted config…';
-      hwDecryptConfigXml(buf).then(proceed, function (e) { msg.className = 'msg err'; msg.textContent = 'Decrypt failed: ' + (e && e.message ? e.message : 'format not supported') + '.'; });
+      hwDecryptConfigXml(buf).then(proceed, function (e) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Decrypt failed (' + (e && e.message ? e.message : 'format not supported') + '). Pick the original file, or re-export it from the router.'; });
     } else {
       var text = '';
       try { text = new TextDecoder('utf-8', { fatal: false }).decode(buf); } catch (e) {}
@@ -5939,13 +6029,13 @@ async function uploadConfigXml(text) {
 async function onCfgUpload(which) {
   var myTab = S.tab;
   var msg = document.getElementById('cfg-up-msg');
-  if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin).'; return; }
+  if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin). Log out, then sign in as Support.'; return; }
   var text = which === 'patch' ? S.cfgPatched : S.cfgText;
   var label = which === 'patch' ? 'patched file' : 'original file';
   if (!text) { msg.className = 'msg err'; msg.textContent = 'Analyze a file first.'; return; }
   var cb = document.getElementById('cfg-backup');
   if (!cb || !cb.checked) { msg.className = 'msg err'; msg.textContent = 'Tick the backup confirmation first.'; return; }
-  if (text.indexOf('InternetGatewayDevice') < 0 || text.length < 1000) { msg.className = 'msg err'; msg.textContent = 'Not a valid config file.'; return; }
+  if (text.indexOf('InternetGatewayDevice') < 0 || text.length < 1000) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Not a valid config file. Pick a file exported by this console.'; return; }
   if (!confirm('Upload ' + label + '? The router restarts for 2-3 minutes. A wrong file can brick it. Continue?')) return;
   msg.className = 'msg'; msg.textContent = 'Uploading ' + label + '…';
   var upPatch = document.getElementById('cfg-up-patch'), upOrig = document.getElementById('cfg-up-orig');
@@ -5956,12 +6046,12 @@ async function onCfgUpload(which) {
   try { res = await uploadConfigXml(text); }
   catch (e) {
     if (e && e.expired) { upEnable(); return boot(true); }
-    if (S.tab !== myTab) return;
+    if (S.tab !== myTab) { awayNote(myTab, true); return; }
     msg.className = 'msg err'; msg.textContent = 'Upload failed (network?). The router probably did not change. Try again.';
     upEnable();
     return;
   }
-  if (S.tab !== myTab) return;
+  if (S.tab !== myTab) { awayNote(myTab, res !== 'reboot' && res !== 'dropped'); return; }
   if (res === 'reboot') {
     msg.className = 'msg ok'; msg.textContent = 'Accepted, the router restarts. Wait 2-3 minutes, sign in again' + (which === 'patch' ? ' as ' + (S.cfgPatchedTarget || 'the patch target account') + '.' : '.');
     upEnable();
@@ -5977,15 +6067,15 @@ async function onCfgUpload(which) {
       }, 5000);
     })(36);
   }
-  else if (res === 'rejected') { msg.className = 'msg err'; msg.textContent = 'Rejected (s1012). File mismatch, or the account cannot upload.'; upEnable(); }
+  else if (res === 'rejected') { msg.className = 'msg err'; msg.textContent = 'Rejected (s1012). File mismatch, or the account cannot upload. Use the original backup, or sign in as Support.'; upEnable(); }
   else if (res === 'dropped') { msg.className = 'msg'; msg.textContent = 'Connection dropped (router may be restarting). Wait 2-3 minutes.'; upEnable(); }
   else if (res === 'notoken') { msg.className = 'msg err'; msg.textContent = 'Could not get an upload token (session?). Reload the console.'; upEnable(); }
-  else { msg.className = 'msg err'; msg.textContent = 'Unknown response (' + res + '). Check the router manually.'; upEnable(); }
+  else { msg.className = 'msg err'; msg.textContent = 'Unknown response (' + res + '). Open the Stock UI and check whether the config changed.'; upEnable(); }
 }
 async function onCfgDl(btn) {
   var b = btn && btn.target ? btn.target : null;
   var msg = document.getElementById('cfg-msg');
-  if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin).'; return; }
+  if (isLimited()) { msg.className = 'msg err'; msg.textContent = 'Needs a Support login (the config page is hidden for Admin). Log out, then sign in as Support.'; return; }
   if (!confirm('Download config? The file holds plaintext passwords. Store it safely.')) return;
   if (b) b.disabled = true;
   msg.className = 'msg'; msg.textContent = 'Downloading…';
@@ -6021,7 +6111,16 @@ function speedResHtml() {
     ['Time', s.at]
   ]);
 }
-function speedLive(t) { var el = document.getElementById('speed-live'); if (el) el.textContent = t; }
+function speedLive(t) {
+  var el = document.getElementById('speed-live');
+  if (el) el.textContent = t;
+  var g = document.querySelector('#hgconsole .gauge');
+  if (g) {
+    var peak = Math.round(S.speedPeak || 0);
+    g.setAttribute('aria-valuemax', String(gaugeMax(Math.max(S.speedPeak || 0, 1))));
+    g.setAttribute('aria-valuenow', String(peak));
+  }
+}
 function speedFetch(url, opt, ms) {
   var c = new AbortController();
   if (S.speedControllers) S.speedControllers.add(c);
@@ -6278,7 +6377,7 @@ async function onSpeedRun() {
       var hb = document.getElementById('speed-hist');
       if (hb) hb.innerHTML = histHtml();
     }
-    if (S.speedGen === myGen) speedLive(S.speedStopped ? 'Stopped.' : (res.down == null && res.net == null ? 'Failed. Check the internet and try again.' : 'Done.'));
+    if (S.speedGen === myGen) speedLive(S.speedStopped ? 'Stopped.' : (res.down == null && res.net == null ? 'Failed. Check the internet and try again.' : (res.down != null && res.net != null ? 'Done.' : 'Done with gaps. Some phases failed; check the rows above and try again.')));
   } finally {
     if (S.speedGen !== myGen) return;
     S.speedRunning = false;
@@ -6288,28 +6387,16 @@ async function onSpeedRun() {
     if (b2) { b2.textContent = 'Run speed test'; b2.classList.add('primary'); b2.classList.remove('danger'); }
   }
 }
-async function onReboot() {
-  if (!confirm('Restart the router? Internet drops for 1-2 minutes.')) return;
-  if (S.speedRunning) { S.speedRunning = false; S.speedStopped = true; if (S.speedAbort) S.speedAbort(); }
-  clearInterval(reloadTimer);
-  clearInterval(availTimer);
-  var root = $('#hgconsole');
-  root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">Sending restart command…</p><p>Do not power off the router.</p></div></div></div>';
-  try {
-    var res = await sendReboot();
-    if (res.ok === null) {
-      viewFatal(root, 'Restart status uncertain', 'Connection dropped while sending the command. Watch the router lights; if online, reload this page.');
-      return;
-    }
-    if (!res.ok) {
-      viewFatal(root, 'Restart ' + errText(res.code), 'Command rejected. Try again or restart from the Stock UI.');
-      return;
-    }
-  } catch (e) {
-    if (e && e.expired) return boot(true);
-    viewFatal(root, 'Restart failed (network)', 'Command not sent. Check the connection and try again.');
-    return;
-  }
+function rebootPanel(root, title, desc) {
+  root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">' + esc(title) + '</p><p>' + esc(desc) + '</p>' +
+    '<button class="btn primary" id="rb-wait">Keep waiting</button> ' +
+    '<button class="btn" id="rb-reload">Reload console</button></div></div></div>';
+  $('#rb-wait').addEventListener('click', function () { waitForRouter(root); });
+  $('#rb-reload').addEventListener('click', function () { location.reload(); });
+  var rbW = document.getElementById('rb-wait');
+  if (rbW) rbW.focus();
+}
+function waitForRouter(root) {
   root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">Router restart…</p><p id="rb-count">Waiting for the router, check 0 of 18.</p></div></div></div>';
   var tries = 0;
   async function poll() {
@@ -6322,7 +6409,7 @@ async function onReboot() {
       if (r.ok && t.length > 200 && t.indexOf('Waiting...') < 0 && /login\.cgi|LoginTimes|MainPage|HG8245/i.test(t)) { location.reload(); return; }
     } catch (e) {} finally { clearTimeout(to); }
     if (tries >= 18) {
-      viewFatal(root, 'Router not online yet', 'Wait a moment, then reload this page.');
+      rebootPanel(root, 'Router not online yet', 'Wait a moment, then reload this page.');
       return;
     }
     var c2 = $('#rb-count');
@@ -6330,6 +6417,30 @@ async function onReboot() {
     setTimeout(poll, 10000);
   }
   setTimeout(poll, 15000);
+}
+async function onReboot() {
+  if (!confirm('Restart the router? Internet drops for 1-2 minutes.')) return;
+  if (S.speedRunning) { S.speedRunning = false; S.speedStopped = true; if (S.speedAbort) S.speedAbort(); }
+  clearInterval(reloadTimer);
+  clearInterval(availTimer);
+  var root = $('#hgconsole');
+  root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">Sending restart command…</p><p>Do not power off the router.</p></div></div></div>';
+  try {
+    var res = await sendReboot();
+    if (res.ok === null) {
+      rebootPanel(root, 'Restart sent, status uncertain', 'The connection dropped while sending the command. Watch the router lights; if they settle, choose Keep waiting.');
+      return;
+    }
+    if (!res.ok) {
+      rebootPanel(root, 'Restart rejected', 'The router refused the command (' + errText(res.code) + '). Try again or restart from the Stock UI.');
+      return;
+    }
+  } catch (e) {
+    if (e && e.expired) return boot(true);
+    viewFatal(root, 'Restart failed (network)', 'Command not sent. Check the connection and try again.');
+    return;
+  }
+  waitForRouter(root);
 }
 
 function viewLoading(root, what) {
@@ -6346,29 +6457,34 @@ function viewFatal(root, title, desc) {
   });
 }
 function viewLogin(root, info, loginSrc) {
-  var lock = info.lockLeft && info.lockLeft !== '0' ? 'Locked ' + info.lockLeft + ' seconds after repeated failures. Wait for the countdown.' : '';
+  var lock = info.lockLeft && info.lockLeft !== '0' ? 'Locked for ' + info.lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.' : '';
   var tries = parseInt(info.times, 10);
   var left = info.times && info.times !== '0' ? 'Attempts left before lockout: ' + (isNaN(tries) ? '?' : Math.max(0, 3 - tries)) + '.' : '';
-  root.innerHTML = '<div class="wrap"><div class="login-box"><div class="panel">' +
-    '<h2>Sign in to router</h2><p class="sub">Session expired or not signed in. Credentials are only sent to ' + esc(ROUTER_HOST) + '.</p>' +
-    (lock ? '<p class="sub">' + esc(lock) + '</p>' : '') +
+  root.innerHTML = '<div class="wrap"><div class="login-box"><div class="panel"><form id="lg-form">' +
+    '<h1>Sign in to router</h1><p class="sub">Session expired or not signed in. Credentials are only sent to ' + esc(ROUTER_HOST) + '.</p>' +
+    (lock ? '<p class="sub" id="lg-lock">' + esc(lock) + '</p>' : '') +
     (left ? '<p class="sub">' + esc(left) + '</p>' : '') +
     '<div class="field"><label for="lg-u">Login account</label><input type="text" id="lg-u" value="Support" autocomplete="username"></div>' +
     '<div class="field"><label for="lg-p">Password</label>' +
     '<div class="pw-wrap"><input type="password" id="lg-p" autocomplete="current-password">' +
-    '<button class="btn" data-eyetarget="lg-p" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
-    '<div class="msg" id="lg-msg"></div>' +
-    '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" id="lg-go" style="flex:1;justify-content:center">Stock login</button>' +
-    '<button class="btn" id="lg-stock">Stock UI</button></div>' +
-    '</div></div></div>';
+    '<button class="btn" type="button" data-eyetarget="lg-p" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
+    '<div class="msg" role="status" id="lg-msg"></div>' +
+    '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" type="submit" id="lg-go" style="flex:1;justify-content:center">Stock login</button>' +
+    '<button class="btn" type="button" id="lg-stock">Stock UI</button></div>' +
+    '</form></div></div></div>';
   $('#lg-stock').addEventListener('click', function () {
     try { sessionStorage.setItem(OFF_KEY, OFF_VAL); } catch (e) {}
     location.href = '/login.asp';
   });
+  var lockLeft = parseInt(info.lockLeft, 10) || 0;
+  var submitting = false;
   async function go() {
     var u = $('#lg-u').value.trim(), p = $('#lg-p').value, m = $('#lg-msg');
-    if (!u || !p) { m.className = 'msg err'; m.textContent = 'Enter a name and password.'; return; }
-    m.className = 'msg'; m.textContent = 'Contacting router…';
+    if (submitting) return;
+    if (lockLeft > 0) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Locked for ' + lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.'; return; }
+    if (!u || !p) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Enter a name and password.'; return; }
+    submitting = true;
+    m.className = 'msg'; m.setAttribute('role', 'status'); m.textContent = 'Contacting router…';
     $('#lg-go').disabled = true;
     try {
       var token = (loginSrc && parseRandCnt(loginSrc)) || await fetchToken();
@@ -6377,13 +6493,28 @@ function viewLogin(root, info, loginSrc) {
     } catch (e) {
       m.className = 'msg err'; m.textContent = 'The router did not respond. Check the connection and try again.';
       $('#lg-go').disabled = false;
+      submitting = false;
     }
   }
-  $('#lg-go').addEventListener('click', go);
-  $('#lg-u').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
-  $('#lg-p').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  $('#lg-form').addEventListener('submit', function (e) { e.preventDefault(); go(); });
   var lgEye = root.querySelector('[data-eyetarget="lg-p"]');
   if (lgEye) bindEye(lgEye, $('#lg-p'));
+  if (lock) {
+    var lgGo = $('#lg-go');
+    if (lgGo) lgGo.disabled = true;
+    lockLeft = parseInt(info.lockLeft, 10) || 0;
+    var lockTimer = setInterval(function () {
+      lockLeft--;
+      var lockEl = document.getElementById('lg-lock');
+      if (lockLeft <= 0) {
+        clearInterval(lockTimer);
+        if (lockEl) lockEl.textContent = '';
+        if (lgGo) lgGo.disabled = false;
+        return;
+      }
+      if (lockEl) lockEl.textContent = 'Locked for ' + lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.';
+    }, 1000);
+  }
 }
 
 async function loadDevices() {
@@ -6397,8 +6528,11 @@ async function loadDevices() {
 async function loadRadios() {
   var myGen = S.tabGen || 0;
   var pages = [];
-  try { pages.push(await apiText(WLAN_PAGE)); } catch (e) { if (e && e.expired) throw e; }
-  try { pages.push(await apiText(WLAN_PAGE + '?2G')); } catch (e) { if (e && e.expired) throw e; }
+  var both = await Promise.all([
+    apiText(WLAN_PAGE).then(function (t) { return t; }, function (e) { if (e && e.expired) throw e; return null; }),
+    apiText(WLAN_PAGE + '?2G').then(function (t) { return t; }, function (e) { if (e && e.expired) throw e; return null; })
+  ]);
+  both.forEach(function (p) { if (p != null) pages.push(p); });
   if (S.tabGen !== myGen && S.tabGen) return;
   var keys = {};
   pages.forEach(function (p) {
@@ -6421,12 +6555,13 @@ async function loadRadios() {
   if (Object.keys(wps).length) S.wps = wps;
   if (list.length) S.radios = list;
 }
-async function loadWan() {
+async function loadWan(light) {
   var myGen = S.tabGen || 0;
   var order = WAN_SRC === 'info' ? ['info', 'list'] : ['list', 'info'];
   var gotWan = false;
   for (var i = 0; i < order.length; i++) {
     if (S.tabGen !== myGen && S.tabGen) return;
+    if (light && gotWan) break;
     if (order[i] === 'list') {
       try {
         var token = parseMainPageToken(await apiText(MAIN_PAGE));
@@ -6743,6 +6878,12 @@ async function loadAll(manual) {
     if (e && e.expired) return boot(true);
   }
 }
+var lastPollSnap = null;
+function pollSnapshot() {
+  try {
+    return JSON.stringify({ d: S.devices, w: S.wan, ws: S.wanStats, p: S.pubip ? S.pubip.ip : null, f: S.filter, q: S.q, s: S.stats });
+  } catch (e) { return null; }
+}
 async function boot(rel) {
   if (booting) return;
   booting = true;
@@ -6776,13 +6917,25 @@ async function boot(rel) {
     reloadTimer = setInterval(function () {
       if (document.hidden || saving || S.tab !== 'overview' || reloadBusy) return;
       reloadBusy = true;
-      loadDevices().then(function () { return loadWan(); }).then(function () { checkWanNotif(); snapTab(S.tab); S.updated = now(); render(); restoreTab(S.tab); }).catch(function (e) { if (e && e.expired) boot(true); }).then(function () { reloadBusy = false; });
+      loadDevices().then(function () { return loadWan(); }).then(function () {
+        checkWanNotif();
+        var snap = pollSnapshot();
+        if (snap && snap === lastPollSnap && !document.querySelector('#tab-body .msg:not(:empty)') && document.activeElement !== document.getElementById('q')) {
+          S.updated = now();
+          var u = document.querySelector('#tab-body .updated');
+          if (u) u.textContent = 'updated ' + S.updated;
+          loadPubIp();
+          return;
+        }
+        lastPollSnap = snap;
+        snapTab(S.tab); S.updated = now(); render(); restoreTab(S.tab); loadPubIp();
+      }).catch(function (e) { if (e && e.expired) boot(true); }).then(function () { reloadBusy = false; });
     }, RELOAD_MS);
     clearInterval(availTimer);
     availTimer = setInterval(function () {
-      if (availBusy) return;
+      if (document.hidden || availBusy) return;
       availBusy = true;
-      loadWan().then(function () { return loadSys(); }).then(function () { availTick(false); checkWanNotif(); }).catch(function (e) { if (e && e.expired) boot(true); }).then(function () { availBusy = false; });
+      loadWan(true).then(function () { return loadSys(); }).then(function () { availTick(false); checkWanNotif(); }).catch(function (e) { if (e && e.expired) boot(true); }).then(function () { availBusy = false; });
     }, 5 * 60 * 1000);
   } finally {
     booting = false;
@@ -6798,7 +6951,7 @@ function checkWanNotif() {
 }
 function onNotifToggle() {
   var msg = document.getElementById('notif-msg');
-  if (typeof Notification === 'undefined') { if (msg) { msg.className = 'msg err'; msg.textContent = 'The browser does not support notifications.'; } return; }
+  if (typeof Notification === 'undefined') { if (msg) { msg.className = 'msg err'; msg.textContent = 'The browser does not support notifications. Use a current Chrome or Edge.'; } return; }
   try {
     if (localStorage.getItem(NOTIF_KEY) === '1' && Notification.permission !== 'granted') {
       try { localStorage.setItem(NOTIF_KEY, '0'); } catch (e2) {}
@@ -6814,7 +6967,17 @@ function onNotifToggle() {
     else { var m = document.getElementById('notif-msg'); if (m) { m.className = 'msg err'; m.textContent = 'The browser denied notification permission. Enable it in the browser site settings, then try again.'; } }
   });
 }
-var paletteOpen = false, paletteSel = 0, paletteFiltered = [], paletteLastFocus = null;
+function debounce(fn, ms) {
+  var t = null;
+  function d() {
+    var s = this, a = arguments;
+    clearTimeout(t);
+    t = setTimeout(function () { t = null; fn.apply(s, a); }, ms);
+  }
+  d.flush = function () { if (t) { clearTimeout(t); t = null; fn(); } };
+  return d;
+}
+var paletteOpen = false, paletteSel = 0, paletteFiltered = [], paletteLastFocus = null, palInputD = null;
 function paletteItems() {
   var names = {}; TABS.forEach(function (t) { names[t[0]] = t[1]; });
   var items = [];
@@ -6833,17 +6996,21 @@ function paletteRender(q) {
   var list = document.getElementById('pal-list');
   if (!list) return;
   list.innerHTML = paletteFiltered.length ? paletteFiltered.map(function (it, i) {
-    return '<button class="pal-item' + (i === paletteSel ? ' sel' : '') + '" type="button" data-pi="' + i + '">' + esc(it.label) + '</button>';
+    return '<div class="pal-item' + (i === paletteSel ? ' sel' : '') + '" role="option" id="pal-opt-' + i + '" aria-selected="' + (i === paletteSel) + '" tabindex="-1" data-pi="' + i + '">' + esc(it.label) + '</div>';
   }).join('') : '<div class="pal-empty">Nothing matches</div>';
-  Array.prototype.forEach.call(list.querySelectorAll('[data-pi]'), function (b) {
-    b.addEventListener('click', function () { paletteGo(+b.getAttribute('data-pi')); });
-  });
   var sel = list.querySelector('.pal-item.sel');
   if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+  var pInp = document.getElementById('pal-input');
+  if (pInp) {
+    if (paletteFiltered.length) pInp.setAttribute('aria-activedescendant', 'pal-opt-' + paletteSel);
+    else pInp.removeAttribute('aria-activedescendant');
+  }
 }
 function paletteKey(e) {
-  if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
-  else if (e.key === 'ArrowDown') { e.preventDefault(); paletteSel = Math.min(paletteSel + 1, paletteFiltered.length - 1); paletteRender(document.getElementById('pal-input').value); }
+  if (e.key === 'Escape') { e.preventDefault(); closePalette(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+  if (palInputD) palInputD.flush();
+  if (e.key === 'ArrowDown') { e.preventDefault(); paletteSel = Math.min(paletteSel + 1, paletteFiltered.length - 1); paletteRender(document.getElementById('pal-input').value); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); paletteSel = Math.max(paletteSel - 1, 0); paletteRender(document.getElementById('pal-input').value); }
   else if (e.key === 'Enter') { e.preventDefault(); paletteGo(paletteSel); }
 }
@@ -6868,7 +7035,7 @@ function openPalette() {
   var ov = document.createElement('div');
   ov.id = 'hgconsole-palette';
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Command palette');
-  ov.innerHTML = '<div class="pal-box"><input class="pal-input" id="pal-input" type="text" placeholder="Find page…" autocomplete="off" spellcheck="false" aria-label="Command palette"><div class="pal-list" id="pal-list"></div></div>';
+  ov.innerHTML = '<div class="pal-box"><input class="pal-input" id="pal-input" type="text" placeholder="Find page…" autocomplete="off" spellcheck="false" aria-label="Command palette" role="combobox" aria-controls="pal-list" aria-expanded="true" aria-autocomplete="list"><div class="pal-list" id="pal-list" role="listbox" aria-label="Pages"></div></div>';
   document.body.appendChild(ov);
   ov.addEventListener('click', function (e) { if (e.target === ov) closePalette(); });
   ov.addEventListener('keydown', function (e) {
@@ -6876,15 +7043,25 @@ function openPalette() {
     else paletteTrap(e);
   });
   var inp = document.getElementById('pal-input');
-  inp.addEventListener('input', function () { paletteSel = 0; paletteRender(inp.value); });
+  palInputD = debounce(function () { paletteSel = 0; paletteRender(inp.value); }, 150);
+  inp.addEventListener('input', palInputD);
   inp.addEventListener('keydown', paletteKey);
+  var palList = document.getElementById('pal-list');
+  if (palList) palList.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('[data-pi]') : null;
+    if (b) paletteGo(+b.getAttribute('data-pi'));
+  });
   paletteRender('');
+  var trig = document.getElementById('btn-palette');
+  if (trig) trig.setAttribute('aria-expanded', 'true');
   inp.focus();
 }
 function closePalette() {
   paletteOpen = false;
   var ov = document.getElementById('hgconsole-palette');
   if (ov) ov.remove();
+  var trig = document.getElementById('btn-palette');
+  if (trig) trig.setAttribute('aria-expanded', 'false');
   var target = paletteLastFocus && paletteLastFocus.isConnected ? paletteLastFocus : document.getElementById('btn-palette');
   if (target && target.focus) target.focus();
   paletteLastFocus = null;

@@ -7,6 +7,7 @@ function say(text, ok) {
   const el = document.getElementById('message');
   el.className = ok ? 'ok' : 'err';
   el.textContent = text;
+  document.getElementById('url').setAttribute('aria-invalid', ok ? 'false' : 'true');
 }
 
 async function loadOrigins() {

@@ -6,6 +6,38 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.1.6] - 2026-12-29
+
+Accessibility, error recovery, and performance fixes.
+
+### Accessibility
+
+- Visible focus on text inputs; focus stays on the new tab, sub-page,
+  or renamed device instead of jumping to the top.
+- Operation results, speed test phases, theme changes, and palette
+  picks are announced to screen readers.
+- Command palette exposes a listbox with arrow-key announcements;
+  buttons and links meet the 44 px touch target.
+- Tables carry labels with screen-reader headers on small screens;
+  login uses a real form; skip link and headings added.
+
+### Recovery
+
+- Results that finish while another tab is open reappear as a notice
+  when returning to that tab.
+- Reboot failures stay inline with Keep waiting and Reload console
+  instead of a dead-end fatal screen.
+- Raw router, token, and bridge errors map to plain messages with a
+  next step; every error names its recovery.
+
+### Performance
+
+- Tab loaders fetch in parallel; lab scan renders in batches;
+  background polling skips hidden tabs and unchanged renders.
+- Release zips use compression; search and palette input debounce;
+  server version checks cache per session; support and firmware
+  probes reuse their session result.
+
 ## [0.1.5] - 2026-12-28
 
 Secrets, protocol, and drift fixes.

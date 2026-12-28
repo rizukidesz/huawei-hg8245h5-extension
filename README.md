@@ -1,6 +1,6 @@
 # HG8245H5 Console (extension)
 
-![version](https://img.shields.io/badge/version-0.1.5-blue)
+![version](https://img.shields.io/badge/version-0.1.6-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![mv3](https://img.shields.io/badge/manifest-MV3-orange)
 
@@ -140,7 +140,7 @@ never commit secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.1.5.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.1.6.
 
 ## File map
 

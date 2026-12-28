@@ -1,9 +1,10 @@
 // Builds deterministic release zips with the Node standard library only.
 // Extension: manifest plus background/content/icons/options/popup/shared and LICENSE.
-// Server: server.js and run.cmd. Stored entries, sorted names, fixed mtime.
+// Server: server.js and run.cmd. Deflated entries, sorted names, fixed mtime.
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 import { crc32 } from './crc.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,32 +42,33 @@ function zipBytes(names) {
   for (const name of sorted) {
     const arc = name.split(sep).join('/');
     const data = readFileSync(join(root, name));
+    const comp = deflateRawSync(data, { level: 9 });
     const crc = crc32(data);
     const nameBuf = Buffer.from(arc, 'utf8');
     const local = Buffer.alloc(30 + nameBuf.length);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(0x0800, 6);
-    local.writeUInt16LE(0, 8);
+    local.writeUInt16LE(8, 8);
     local.writeUInt16LE(time, 10);
     local.writeUInt16LE(date, 12);
     local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(comp.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(nameBuf.length, 26);
     local.writeUInt16LE(0, 28);
     nameBuf.copy(local, 30);
-    locals.push(local, data);
+    locals.push(local, comp);
     const central = Buffer.alloc(46 + nameBuf.length);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(8, 10);
     central.writeUInt16LE(time, 12);
     central.writeUInt16LE(date, 14);
     central.writeUInt32LE(crc, 16);
-    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(comp.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(nameBuf.length, 28);
     central.writeUInt16LE(0, 30);
@@ -77,7 +79,7 @@ function zipBytes(names) {
     central.writeUInt32LE(offset, 42);
     nameBuf.copy(central, 46);
     centrals.push(central);
-    offset += local.length + data.length;
+    offset += local.length + comp.length;
   }
   const cdStart = offset;
   const cd = Buffer.concat(centrals);
