@@ -1,4 +1,4 @@
-// HG8245H5 Console 0.1.0, extension content script. Port of console.user.js without the userscript header.
+// HG8245H5 Console 0.1.1, extension content script. Port of console.user.js without the userscript header.
 (function () {
 'use strict';
 
@@ -63,7 +63,7 @@ var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
 var OFF_KEY = 'hgconsole';
 var OFF_VAL = 'off2';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.1.0';
+var CONSOLE_VER = '0.1.1';
 var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
 var WAN_SRC = null;
 var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];
@@ -1367,6 +1367,7 @@ function realLogin(username, password, token) {
   form.submit();
 }
 async function doLogout() {
+  S.telnetPw = '';
   var token = '';
   try {
     token = parseOnttoken(await apiText(RAND_TOKEN_PAGE)) || stripBom(await apiText(RAND_PAGE, '')).trim();
@@ -2856,6 +2857,7 @@ function tabHelp() {
     }).join('') + '</div>';
   var aboutHtml = '<h2 class="sec"><span class="n">f</span> About</h2><div class="panel">' +
     kvHtml([['Console', 'v' + CONSOLE_VER], ['Target', 'HG8245H5 V5R019C00S105'], ['Principle', 'Router data stays local. Public IP lookup uses ipapi.co with ipify fallback.']]) +
+    '<div id="rel-note"></div>' +
     '<div class="toolbar"><button class="btn primary" id="diag-report">Report for ISP</button><button class="btn" id="snap-dl">Download snapshot</button><button class="btn" id="snap-copy">Copy snapshot</button></div><div class="msg" id="snap-msg"></div><p class="dim" style="font-size:12px">Report: a status summary for your ISP. Snapshot: raw data without passwords for debugging.</p></div>';
   var labHtml = '<h2 class="sec"><span class="n">c</span> Lab endpoint</h2><div class="panel">' +
     '<p class="dim" style="font-size:13px;margin:0 0 8px">Scan hidden pages with the active session (GET only, safe). Click Dump on each data row and include the dumps when reporting an issue.</p>' +
@@ -2896,16 +2898,43 @@ function roleLabel() {
 async function loadRole() {
   try {
     var r = parseRole(await apiText('index.asp'));
-    if (r && (!S.role || S.role.user !== r.user)) { S.role = r; snapTab(S.tab); render(); restoreTab(S.tab); }
+    if (r && (!S.role || S.role.user !== r.user)) { S.role = r; S.telnetPw = ''; snapTab(S.tab); render(); restoreTab(S.tab); }
     else if (r) S.role = r;
   } catch (e) {}
 }
 function serverBase() {
-  try { if (window.__HGCONSOLE_SERVER) return String(window.__HGCONSOLE_SERVER).replace(/\/+$/, ''); } catch (e) {}
   return 'http://127.0.0.1:18745';
+}
+function isNewerVer(tag, cur) {
+  var a = String(tag).split('.'), b = String(cur).split('.');
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    var x = parseInt(a[i], 10) || 0, y = parseInt(b[i], 10) || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+var relCache = null;
+async function checkRelease() {
+  var box = document.getElementById('rel-note');
+  if (!box) return;
+  if (relCache !== null) { if (relCache) box.innerHTML = relCache; return; }
+  try {
+    var res = await fetchT('https://api.github.com/repos/rizukidesz/huawei-hg8245h5-extension/releases/latest', { cache: 'no-store' }, 8000);
+    var j = await res.json();
+    var tag = j && typeof j.tag_name === 'string' ? j.tag_name.replace(/^v/, '') : '';
+    if (tag && isNewerVer(tag, CONSOLE_VER)) {
+      relCache = '<div class="msg ok">Console v' + esc(tag) + ' is available. Download it from the project Releases page.</div>';
+      box.innerHTML = relCache;
+    } else {
+      relCache = '';
+    }
+  } catch (e) {}
 }
 var WAP_QUICK = [['Version', 'display version'], ['System', 'display sysinfo'], ['CPU', 'display cpu info'], ['Memory', 'display memory info'], ['Optics', 'display optic'], ['WiFi clients', 'display wifi associate'], ['Signal', 'display wlan stainfo'], ['Neighbors', 'display wifi neighbor'], ['SN', 'display sn'], ['Device info', 'display deviceInfo'], ['ONU', 'display onu info'], ['Optical mode', 'display optmode'], ['Board temp', 'display board-temperatures']];
 async function telnetRun(cmd) {
+  if (typeof location !== 'undefined' && location.protocol === 'https:') {
+    return { ok: false, code: 'https-blocked', error: 'Bridge needs the router page over http, not https.' };
+  }
   var res;
   try {
     res = await fetchT(serverBase() + '/telnet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: cmd, password: S.telnetPw, host: location.hostname }) }, 50000);
@@ -3208,6 +3237,7 @@ function bindTab(root) {
   on('notif-toggle', 'click', onNotifToggle);
   on('snap-dl', 'click', onSnapDl);
   on('snap-copy', 'click', onSnapCopy);
+  checkRelease();
   bindLabPrev(root);
   on('parental-add', 'click', onParentalAdd);
   on('ddns-add', 'click', onDdnsAdd);
@@ -5378,6 +5408,9 @@ async function speedLatencyCF(times) {
   return { avg: avg, jit: ds.length > 1 ? jit / (ds.length - 1) : 0 };
 }
 async function bridgeSpeed(body, ms) {
+  if (typeof location !== 'undefined' && location.protocol === 'https:') {
+    return { ok: false, code: 'https-blocked', error: 'Bridge needs the router page over http, not https.' };
+  }
   var c = new AbortController();
   if (S.speedControllers) S.speedControllers.add(c);
   var to = setTimeout(function () { c.abort(); }, ms);
@@ -5392,6 +5425,7 @@ async function bridgeSpeed(body, ms) {
 }
 async function serverProbe() {
   var r = await bridgeSpeed({ op: 'probe' }, 35000);
+  if (r && !r.ok && r.code === 'https-blocked') throw new Error('https-blocked');
   return (r && r.ok) ? r : null;
 }
 async function serverMeasure(kind, secs) {
@@ -5424,7 +5458,10 @@ async function probeServer() {
       say('Console server reached, but Cloudflare is partly blocked from the PC (download ' + (dOk ? 'OK' : 'not') + ', upload ' + (uOk ? 'OK' : 'not') + '). The speed test still runs in the browser via Cloudflare.');
       return;
     }
-  } catch (e) { if (e && e.message === 'bridge-old') { say('Console server is outdated. Restart run.cmd (Ctrl+C, double-click it again).', false); return; } }
+  } catch (e) {
+    if (e && e.message === 'bridge-old') { say('Console server is outdated. Restart run.cmd (Ctrl+C, double-click it again).', false); return; }
+    if (e && e.message === 'https-blocked') { say('Bridge needs the router page over http, not https.', false); return; }
+  }
   say('Console server not running. That is fine; the speed test runs in the browser via Cloudflare.');
 }
 async function speedDown(urls, secs, workers, cap) {
@@ -6249,6 +6286,10 @@ function start() {
   function go() {
     try {
       if (!document.body || document.body.tagName === 'FRAMESET') document.documentElement.innerHTML = '<head></head><body></body>';
+      if (!document.querySelector('meta[name="viewport"]')) {
+        var vp2 = document.createElement('meta'); vp2.name = 'viewport'; vp2.content = 'width=device-width, initial-scale=1';
+        (document.head || document.documentElement).appendChild(vp2);
+      }
       Array.prototype.forEach.call(document.querySelectorAll('link[rel="stylesheet"], style'), function (el) {
         if (el.id !== 'hgconsole-hide') el.remove();
       });

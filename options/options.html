@@ -23,7 +23,8 @@
   <section aria-labelledby="h-custom">
     <h2 id="h-custom">Other router addresses</h2>
     <p>If the router lives outside the list above, add its address here.
-    The browser asks permission once per site.</p>
+    The browser asks permission once per site. The address must be a
+    private LAN IP of the router. Add each http/https variant separately.</p>
     <ul id="custom"></ul>
     <p id="empty">No other addresses yet.</p>
     <form id="add-form">
@@ -39,8 +40,9 @@
     <h2 id="h-server">Local server</h2>
     <p>The optional bridge (read-only Telnet, speed test measured from the PC)
     listens on port <code>18745</code>. Start it with <code>run.cmd</code>
-    from the <code>server</code> folder, once per boot. Details are in the
-    <code>README.md</code> file.</p>
+    from the <code>server</code> folder, once per boot. The Telnet bridge and
+    speed test only work when the router page is open over http, not https.
+    Details are in the <code>README.md</code> file.</p>
   </section>
 </main>
 <script src="options.js"></script>

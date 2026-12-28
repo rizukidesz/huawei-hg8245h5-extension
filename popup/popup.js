@@ -10,10 +10,21 @@ async function checkServer() {
   const el = document.getElementById('server');
   try {
     const res = await fetch(SERVER, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-    el.className = 'ok';
-    el.textContent = res.ok
-      ? 'Local server is running.'
-      : 'Local server is running (HTTP ' + res.status + ').';
+    if (res.ok) {
+      try {
+        const j = await res.json();
+        if (j && j.ok === true) {
+          el.className = 'ok';
+          el.textContent = 'Local server is running.';
+          return;
+        }
+      } catch (e) {}
+      el.className = 'down';
+      el.textContent = 'Console server is outdated. Restart run.cmd (Ctrl+C, double-click it again).';
+      return;
+    }
+    el.className = 'down';
+    el.textContent = 'Local server is not running. Start it with run.cmd.';
   } catch (e) {
     el.className = 'down';
     el.textContent = 'Local server is not running. Start it with run.cmd.';

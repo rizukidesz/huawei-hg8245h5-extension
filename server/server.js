@@ -1,13 +1,18 @@
-// Local server for the HG8245H5 Console, shared by the userscript and the extension:
-// serves the dashboard files plus a read-only Telnet bridge (POST /telnet, display commands only).
-// Run: node server.js (or double-click run.cmd). No dependencies.
+// Local bridge for the HG8245H5 Console extension: read-only Telnet (POST /telnet,
+// display commands only) plus a speed test measured from the PC (POST /speed).
+// GET / is a JSON status probe. Loopback only, no dependencies.
+// Run: node server.js (or double-click run.cmd).
 const http = require('http');
-const fs = require('fs');
 const net = require('net');
-const path = require('path');
-const ROOT = __dirname;
+const VERSION = '0.1.1';
 const PORT = 18745;
+const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
+const NODE_MAJOR = parseInt(String(process.versions.node || '').split('.')[0], 10);
+if (!NODE_MAJOR || NODE_MAJOR < 18) {
+  console.error('Node 18 or newer is required. Found ' + process.versions.node + '.');
+  process.exit(1);
+}
 function isPrivateHost(h){
   h = String(h || '').toLowerCase();
   if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
@@ -19,8 +24,6 @@ function isPrivateHost(h){
     (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
     (o[0] === 127 && o[1] === 0 && o[2] === 0 && o[3] === 1);
 }
-const MIME = { '.js': 'text/javascript', '.html': 'text/html', '.md': 'text/markdown', '.png': 'image/png', '.webp': 'image/webp' };
-
 function telClean(s) {
   return String(s).replace(/ÿ[ûüýþ][\x00-\xff]/g, '').replace(/ÿ/g, '').replace(/[^\x20-\x7e\r\n\t]/g, '');
 }
@@ -33,7 +36,7 @@ function telValid(cmd) {
 function telnetRun(cmd, password, host) {
   return new Promise((resolve) => {
     let done = false, stage = 0, acc = '';
-    const sock = net.connect({ host: (host && isPrivateHost(host)) ? host : ROUTER, port: 23, timeout: 8000 });
+    const sock = net.connect({ host: (host && isPrivateHost(host)) ? host : ROUTER, port: TELNET_PORT, timeout: 8000 });
     sock.on('connect', () => sock.setTimeout(0));
     const timer = setTimeout(() => finish({ ok: false, error: 'bridge timeout (45 s)' }), 45000);
     function finish(r) {
@@ -86,6 +89,8 @@ function telnetRun(cmd, password, host) {
 const CF_DOWN = 'https://speed.cloudflare.com/__down?bytes=';
 const CF_UP = 'https://speed.cloudflare.com/__up';
 let telnetBusy = false, speedBusy = false, authFails = 0;
+const AUTH_MAX_FAILS = 5, AUTH_LOCK_MS = 10 * 60 * 1000;
+let authLockedUntil = 0;
 async function speedCheck(url, init, ms) {
   try {
     const r = await fetch(url, { ...init, signal: AbortSignal.timeout(ms || 8000) });
@@ -169,7 +174,6 @@ function originOk(req) {
   const m = /^https?:\/\/(\[[^\]]+\]|[^/:]+)(?::\d+)?$/.exec(o);
   return !!m && isPrivateHost(m[1]);
 }
-const STATIC_OK = { '/console.user.js': 1, '/loader.user.js': 1, '/loader-lan.user.js': 1, '/README.md': 1, '/preview.png': 1 };
 const server = http.createServer((req, res) => {
   const origin = req.headers.origin || '';
   const headers = {
@@ -195,6 +199,8 @@ const server = http.createServer((req, res) => {
     if (ct !== 'application/json') { res.writeHead(403, headers); res.end(JSON.stringify({ ok: false, error: 'content-type rejected' })); return; }
   }
   if (req.method === 'POST' && p === '/telnet') {
+    if (authLockedUntil && Date.now() >= authLockedUntil) { authFails = 0; authLockedUntil = 0; }
+    if (Date.now() < authLockedUntil) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' })); return; }
     if (telnetBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'bridge busy, retry shortly' })); return; }
     telnetBusy = true;
     let body = '', tooBig = false, ended = false;
@@ -221,7 +227,15 @@ const server = http.createServer((req, res) => {
         if (!r.ok && r.error === 'wrong root password') {
           authFails++;
           console.log('telnet auth failed x' + authFails);
+          if (authFails >= AUTH_MAX_FAILS) {
+            authLockedUntil = Date.now() + AUTH_LOCK_MS;
+            res.writeHead(429, Object.assign({ 'Content-Type': 'application/json' }, headers));
+            res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' }));
+            return;
+          }
           await new Promise((rd) => setTimeout(rd, 2000));
+        } else if (r.ok) {
+          authFails = 0;
         }
         res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
         res.end(JSON.stringify(r));
@@ -233,32 +247,18 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'POST' && p === '/speed') { handleSpeed(req, res, headers); return; }
-  if (req.method !== 'GET') { res.writeHead(404, headers); res.end('nf'); return; }
-  let rel = p === '/' ? '/README.md' : p;
-  if (rel === '/konsol.user.js') { console.log('deprecated: reinstall loader'); rel = '/console.user.js'; }
-  if (!STATIC_OK[rel]) { res.writeHead(404, headers); res.end('nf'); return; }
-  fs.readFile(path.join(ROOT, rel), (e, b) => {
-    if (e) { res.writeHead(404, headers); res.end('nf'); return; }
-    res.writeHead(200, Object.assign({ 'Content-Type': MIME[path.extname(rel)] || 'application/octet-stream' }, headers));
-    res.end(b);
-  });
+  if (req.method === 'GET' && p === '/') {
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+    res.end(JSON.stringify({ ok: true, version: VERSION }));
+    return;
+  }
+  res.writeHead(404, headers); res.end('nf'); return;
 });
 server.on('error', (e) => {
   if (e && e.code === 'EADDRINUSE') console.error('Port ' + PORT + ' is already in use. Close the other console server first.');
   else console.error('Server failed: ' + (e && e.message ? e.message : e));
   process.exit(1);
 });
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('Console server running (Ctrl+C to stop). Phone must be on the same WiFi as the PC:');
-  try {
-    const h = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'console.user.js'))).digest('hex');
-    console.log('  Loader PIN (userscript SHA-256): ' + h);
-  } catch (e) {}
-  console.log('  This PC : http://127.0.0.1:' + PORT);
-  try {
-    const nets = require('os').networkInterfaces();
-    Object.keys(nets).forEach(n => nets[n].forEach(a => {
-      if (a.family === 'IPv4' && !a.internal) console.log('  LAN (' + n + '): http://' + a.address + ':' + PORT);
-    }));
-  } catch (e) {}
+server.listen(PORT, '127.0.0.1', () => {
+  console.log('Console server ' + VERSION + ' running, loopback only (Ctrl+C to stop): http://127.0.0.1:' + PORT);
 });

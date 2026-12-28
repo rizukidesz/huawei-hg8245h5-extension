@@ -1,6 +1,6 @@
 # HG8245H5 Console (extension)
 
-![version](https://img.shields.io/badge/version-0.1.0-blue)
+![version](https://img.shields.io/badge/version-0.1.1-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![mv3](https://img.shields.io/badge/manifest-MV3-orange)
 
@@ -76,10 +76,11 @@ Telnet (WAP CLI) and a speed test measured from the PC. It lives in the
 boot) and keep its window open while you use those features.
 
 The port is fixed at `18745`. The popup pings `http://127.0.0.1:18745/`
-and treats any reply as running; a failed request means the server is
-down. POST bridges keep their JSON plus origin checks, and content
-scripts pass them like the userscript does because they run on the
-router origin.
+and treats it as running only when the JSON reply has ok true; anything
+else means the server is down. The Telnet bridge and speed test only
+work when the router page is open over http, not https. POST bridges
+keep their JSON plus origin checks, and content scripts pass them like
+the userscript does because they run on the router origin.
 
 ## Security
 
@@ -88,9 +89,10 @@ router origin.
   change router settings.
 - The server only talks to private router addresses. A public host in a
   request falls back to the default router address.
-- The server binds to all local interfaces so phones can reach it. Anyone
-  on the LAN can run the speed test. The Telnet bridge still needs the
-  root password on every call, and the console never stores that password.
+- The server binds to loopback only (`127.0.0.1`), so only this PC can
+  reach it. The Telnet bridge still needs the root password on every
+  call, and the console never stores that password. After 5 wrong
+  passwords the bridge locks for 10 minutes.
 - Decrypted config output contains plaintext passwords. Do not share it in
   chats or on the web.
 - This is a router admin tool. Use it only on hardware you own. A wrong
@@ -106,13 +108,15 @@ router origin.
   console looks up the public IP via `ipapi.co` (fallback `api.ipify.org`)
   to show it next to the WAN IP; the Re-check button repeats it. Those
   services see the public IP, but no router data is sent.
+- The About tab asks `api.github.com` for the latest release tag to show
+  an update banner. The request carries no router data.
 
 ## Roadmap
 
 - [ ] Chrome Web Store release (blocked on the developer fee, see Install).
 - [ ] Firefox port, if the scripting API gap stays small.
 - [ ] More origin presets for common Huawei defaults.
-- [ ] Version notice when a new release is published.
+- [x] Version notice when a new release is published.
 
 Won't do: cloud accounts, analytics, or write-capable Telnet. The bridge
 stays read-only by design.
@@ -127,8 +131,7 @@ secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.1.0
-(first extension release).
+All notable changes live in `CHANGELOG.md`. Latest release: 0.1.1.
 
 ## File map
 
@@ -147,7 +150,7 @@ All notable changes live in `CHANGELOG.md`. Latest release: 0.1.0
 
 | Method | Path | Purpose |
 | ------ | ---- | ------- |
-| GET | `/` | This README |
+| GET | `/` | Status probe (JSON `{ok, version}`) |
 | POST | `/telnet` | Read-only Telnet bridge (`display …` commands only; settles 4 s, output cut at 64 KB) |
 | POST | `/speed` | Speed test (`probe`, `down`, `up`) measured from the PC |
 
