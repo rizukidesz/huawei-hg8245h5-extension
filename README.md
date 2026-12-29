@@ -5,7 +5,7 @@
 <p align="center">A Chromium extension that replaces the Stock UI of the Huawei HG8245H5 router with a modern dashboard.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-blue" alt="version 0.3.0">
+  <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="version 0.4.0">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license MIT">
   <img src="https://img.shields.io/badge/manifest-MV3-orange" alt="manifest V3">
   <img src="https://img.shields.io/badge/Chrome-116+-yellowgreen" alt="Chrome 116 or newer">
@@ -23,11 +23,11 @@ Every number below is measured from this repo, not estimated.
 
 | Fact | Count | How to verify |
 | ---- | ----- | ------------- |
-| Content modules | 13 files, 7,463 lines | `wc -l` over the 13 files in the module map |
+| Content modules | 13 files, 7,687 lines | `wc -l` over the 13 files in the module map |
 | Tabs and subpages | 8 tabs, 47 subpages | `TABS` and `SUBS` in `content/constants.js` |
-| Fix history | 118 entries across 8 rounds (0.1.1 to 0.1.7 plus 0.3.0) | Bullets counted in `CHANGELOG.md` |
+| Fix history | 149 entries across 11 releases | Bullets counted in `CHANGELOG.md` |
 | Router coverage | 6 preset gateways over `http` and `https`, up to 50 custom origins | `PRESETS` in `shared/origin-check.js`, cap in `options/options.js` |
-| Server endpoints | 3 (`GET /`, `POST /telnet`, `POST /speed`) | Route table in `server/server.js` |
+| Server endpoints | 4 (`GET /`, `POST /telnet`, `POST /speed`, `POST /update`) | Route table in `server/server.js` |
 | Dependencies | 0 | No package.json, no vendored code |
 
 ## Architecture
@@ -79,12 +79,12 @@ order. There are no imports between them and no build step.
 | `content/crypto-net.js` | sha256, AES, HW decrypt, CRC, audit, session, fetch layer, login | 507 |
 | `content/writers.js` | Router write calls, JSON storage, locks, capture, path probes | 489 |
 | `content/ui-base.js` | Icons, theme, CSS, formatters, validators, shared state, HTML helpers | 416 |
-| `content/tabs.js` | Per-tab pages, QR, role, server and release checks, Telnet bridge | 951 |
-| `content/shell.js` | Render, bindings, tab and subpage switch, gauges, loaders | 503 |
-| `content/handlers.js` | Save handlers, availability, snapshots, history, debug log | 868 |
+| `content/tabs.js` | Per-tab pages, QR, role, server and release checks, Telnet bridge, update staging, OTA data | 1153 |
+| `content/shell.js` | Render, bindings, tab and subpage switch, gauges, loaders | 509 |
+| `content/handlers.js` | Save handlers, availability, snapshots, history, debug log | 871 |
 | `content/lab.js` | Lab endpoint probe, redaction, DNS origin reset | 455 |
-| `content/config-tools.js` | WAN forwards, accounts, profiles, crack, config analysis | 1082 |
-| `content/speed-views.js` | Speed test, reboot, loading and sign-in views | 559 |
+| `content/config-tools.js` | WAN forwards, accounts, profiles, crack, config analysis | 1085 |
+| `content/speed-views.js` | Speed test, reboot, loading and sign-in views | 569 |
 | `content/app.js` | Device merge, boot, notifications, palette, pill, CSS inject | 495 |
 | `content/boot.js` | Settings migrate, start, console boot call | 151 |
 
@@ -116,7 +116,33 @@ Release zips carry an allowlist only. Extension: `manifest.json` plus
 `background/`, `content/` (the 13 module files), `icons/`, `options/`,
 `popup/`, `shared/`, `LICENSE`. Server: `server/server.js`, `server/run.cmd`
 (inside a `server/` folder). Build them with `node scripts/zip.mjs`
-(deterministic, no dependencies).
+(deterministic, no dependencies). Each release also ships `ota.json`
+(built by `node scripts/ota.mjs`), the notices and suggested-address data file.
+
+## Update flow
+
+The extension is not in the Chrome Web Store (see Install), so updates need
+three manual steps. Nothing updates itself, and the extension never fetches
+or runs remote code. It only reads release data (JSON) from GitHub.
+
+1. Get the new files. The popup and Help > About show a banner when a newer
+   release exists. Download the extension zip from the Releases page. For the
+   server, open Help > About and choose Stage server update, which downloads
+   the server zip and holds it as `server.js.new` plus `run.cmd.new`.
+2. Reload the extension. Open `chrome://extensions` and press Reload on
+   HG8245H5 Console. An unpacked extension cannot replace itself, so this
+   click stays manual.
+3. Restart the server. Stop `run.cmd` (Ctrl+C), then double-click it again.
+   On boot it swaps in the staged files and prints
+   `Updated server to staged version.`
+
+Automatic: the release check, the server download, the zip verification
+(entries must be exactly `server.js` and `run.cmd`, capped at 1 MB), the
+staging write, and the boot swap. Manual: the download click, the extension
+Reload, and the `run.cmd` restart. The console also fetches `ota.json` from
+the latest release once per session (cached 24 hours) for the About notices
+board and the options suggested addresses; that file holds data only, and a
+bad file is ignored silently.
 
 ## Extension vs userscript
 
@@ -168,7 +194,7 @@ Node 18. It is in the `server` folder. Double-click `run.cmd` (Node
 18 or newer required, once per boot) and keep its window open while you use
 those features.
 
-Set `QUIET=1` to silence the server log except errors. The port is fixed at `18745`. The popup pings `http://127.0.0.1:18745/`
+Set `QUIET=1` to silence the server log except errors. The port is fixed at `18745`. `HGCONSOLE_PORT` overrides the port for tests only; the popup and console always use 18745. The popup pings `http://127.0.0.1:18745/`
 and treats it as running only when the JSON reply has {"ok": true} and a
 matching version; anything else means the server is down or another program.
 Telnet and Local server measurement need http; the in-browser
@@ -196,15 +222,16 @@ they run on the router origin.
 
 - Credentials and router data stay between the browser, the router, and
   (when used) the Local server on your own PC.
-- Three features access the internet. The speed test measures download
+- Four features access the internet. The speed test measures download
   on Cloudflare with jsDelivr as a fallback and upload on Cloudflare only
   (`speed.cloudflare.com`), and only when started. Ping uses jsDelivr as a
   fallback too. On boot (and whenever the overview needs it) the
   console looks up the public IP via `ipapi.co` with ipify (`api.ipify.org`) fallback
   to show it next to the WAN IP; the Re-check button repeats it. The
   About tab asks `api.github.com` for the latest release tag to show an
-  update banner. Those services see the public IP, but no router data
-  is sent.
+  update banner, and fetches `ota.json` from the latest release (cached
+  24 hours) for the notices board and suggested addresses. Those services
+  see the public IP, but no router data is sent.
 
 ## Roadmap
 
@@ -226,7 +253,7 @@ never commit secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.3.0.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.4.0.
 
 ## File map
 
@@ -234,26 +261,29 @@ All notable changes live in `CHANGELOG.md`. Latest release: 0.3.0.
 - `content/`: the console as 13 classic scripts (see the module map).
 - `shared/content-files.js`: single source for the content script file list.
 - `shared/origin-check.js`: shared preset and private-host checks.
+- `shared/ota-check.js`: ota.json validation plus address suggestions.
 - `background/service-worker.js`: install onboarding, custom origin restore.
 - `popup/`: toolbar popup (version, server status, open router).
 - `options/`: options page (custom router addresses, server notes).
 - `server/`: local bridge (`server.js`, `run.cmd`).
 - `icons/`: extension icons, generated by `scripts/icon.mjs`.
-- `scripts/`: `zip.mjs` builder, `icon.mjs` generator, `crc.mjs` helper (output in `dist/`, never committed).
+- `scripts/`: `zip.mjs` builder, `ota.mjs` data builder, `icon.mjs` generator, `crc.mjs` helper (output in `dist/`, never committed).
+- `ota-notices.json`: release notice source (at most 5, built into `ota.json`).
 - `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`: docs.
 
 ## Server endpoints
 
-`server.js` serves one JSON status probe plus two JSON bridges (POST):
+`server.js` serves one JSON status probe plus three JSON bridges (POST):
 
 | Method | Path | Purpose |
 | ------ | ---- | ------- |
 | GET | `/` | Status probe (JSON `{ok, version}`) |
 | POST | `/telnet` | Read-only Telnet bridge (`display ...` commands only; settles 4 s, output cut at 64,000 characters) |
 | POST | `/speed` | Speed test (`probe`, `down`, `up`) measured from the PC |
+| POST | `/update` | Release check (`check`) plus server staging (`apply`; writes `*.new` files, applied on the next `run.cmd` boot) |
 
-Any other path returns 404. Only one Telnet and one speed test run at a
-time (extra calls get 429).
+Any other path returns 404. Only one Telnet, speed test, or update runs at
+a time (extra calls get 429).
 
 ## Attribution
 

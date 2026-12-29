@@ -8,8 +8,8 @@ issues.
 
 - English everywhere: UI strings, code comments, commit messages, issues.
 - MV3 allows no remote code: no external scripts, no dynamic `eval`, no
-  fetching executable code. Fetched data (speed test, IP lookup) stays
-  data.
+  fetching executable code. Fetched data (speed test, IP lookup, release
+  check, ota.json) stays data.
 - `content/*.js` uses `var`, `function`, no modules (async/await and Web APIs allowed) to match the userscript it ports. Extension pages use modern JS.
 - Keep versions in sync: `manifest.json`, `CONSOLE_VER` in
   `content/constants.js`, and `VERSION` in `server/server.js`
@@ -26,8 +26,8 @@ The console is 13 classic scripts in `content/`, loaded in numeric order
 into one shared global scope (the extension isolated world). No imports
 between them, no build step.
 
-- Numeric prefix sets the load order. Never reorder by renaming without
-  moving the code too; scope is shared, so order is behavior.
+- Load order follows `shared/content-files.js` and `manifest.json`.
+  Never reorder by renaming; scope is shared, so order is behavior.
 - One shared scope means: no top-level `return`, no IIFE wrapper, no
   duplicate top-level names. New code goes in the module that owns its
   neighbors, appended in a sensible spot, never in a new file unless the
@@ -48,7 +48,17 @@ Extension zip: `manifest.json` plus `background/`, `content/` (the 13 module
 files), `icons/`, `options/`, `popup/`, `shared/`, `LICENSE`. Server:
 `server/server.js`, `server/run.cmd` (inside a `server/` folder). Nothing else
 ships. Build them with `node scripts/zip.mjs`, which refuses to build when
-the manifest file list differs from `shared/content-files.js`.
+the manifest file list differs from `shared/content-files.js`. Before tagging
+a release, run `node scripts/ota.mjs` and upload the resulting `dist/ota.json`
+as a release asset next to the two zips. The console fetches it from the
+latest release for the About notices board and suggested addresses.
+
+OTA data rules: `ota.json` holds data only, never code. Keep notices in
+`ota-notices.json` (at most 5, each with `id`, `text` up to 140 chars, and an
+optional http/https `url`); the builder rejects anything else. The console
+validates the file strictly (`v` must be 1, presets must be private LAN
+origins) and ignores a bad file silently. Never add executable content to
+this path: no scripts, no HTML, no URLs outside http/https.
 
 ## Workflow
 

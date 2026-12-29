@@ -60,7 +60,7 @@ var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
 var OFF_KEY = 'hgconsole';
 var OFF_VAL = 'off2';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.3.0';
+var CONSOLE_VER = '0.4.0';
 var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
 var WAN_SRC = null;
 var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];

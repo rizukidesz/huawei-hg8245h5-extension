@@ -717,6 +717,8 @@ function tabHelp() {
       '<p style="font-size:13px">Project: <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension" target="_blank" rel="noopener">rizukidesz/huawei-hg8245h5-extension</a></p>' +
     '<p class="dim" style="font-size:13px">Tip: press Ctrl+K anywhere to open Find page.</p>' +
     '<div id="rel-note"></div>' +
+    '<div id="srv-note"></div>' +
+    '<div id="ota-note"></div>' +
     '<div class="toolbar"><button class="btn primary" id="diag-report">Report for ISP</button><button class="btn" id="snap-dl">Download snapshot</button><button class="btn" id="snap-copy">Copy snapshot</button><button class="btn danger" id="reset-saved">Reset saved data</button></div><div class="msg" role="status" id="snap-msg"></div><p class="dim" style="font-size:12px">Report: a status summary for your ISP. Snapshot: raw data without passwords for debugging.</p></div>';
   var labHtml = '<h2 class="sec"><span class="n">c</span> Lab endpoint</h2><div class="panel">' +
     '<p class="dim" style="font-size:13px;margin:0 0 8px">Scan hidden pages with the active session (GET only, safe). Click Dump on each data row and include the dumps when reporting an issue.</p>' +
@@ -741,8 +743,8 @@ function subBtnsHtml(k) {
   var subs = SUBS[k];
   if (!subs || S.tab !== k || !navIsOpen(k)) return '';
   var cur = S.sub[k] || subs[0][0];
-  var tabLabel = (TABS.filter(function (t) { return t[0] === k; })[0] || [])[1] || k;
-  return '<div class="s-subs" role="group" aria-label="Subpages: ' + esc(tabLabel) + '">' + subs.map(function (s) {
+  var subLabel = (TABS.filter(function (t) { return t[0] === k; })[0] || [])[1] || k;
+  return '<div class="s-subs" role="group" aria-label="Subpages: ' + esc(subLabel) + '">' + subs.map(function (s) {
     return '<button class="sub-btn" data-sub="' + k + ':' + s[0] + '" aria-current="' + (cur === s[0]) + '">' + esc(s[1]) + '</button>';
   }).join('') + '</div>';
 }
@@ -823,23 +825,223 @@ function isNewerVer(tag, cur) {
   }
   return false;
 }
-var relCache = null;
+var GH_REPO_URL = 'https://github.com/rizukidesz/huawei-hg8245h5-extension';
+function relBannerHtml(tag) {
+  return '<div class="msg ok" role="status">Console v' + esc(tag) + ' is available. <a href="' + GH_REPO_URL + '/releases/tag/v' + esc(tag) + '" target="_blank" rel="noopener">Download it from the project Releases page.</a></div>';
+}
+function bridgeUpdate(op, ms) {
+  if (typeof location !== 'undefined' && location.protocol === 'https:') return Promise.resolve(null);
+  if (offlineNow()) return Promise.resolve(null);
+  return fetchT(serverBase() + '/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: op }) }, ms || 20000).then(function (r) {
+    if (r.status === 429) return { ok: false, error: 'Local server is busy' };
+    if (!r.ok) return null;
+    return r.json().then(function (j) { return j && typeof j === 'object' ? j : null; }, function () { return null; });
+  }, function () { return null; });
+}
+function srvStagedHtml(staged) {
+  return '<div class="msg ok" role="status">Server update: staged ' + esc(staged) + ', restart run.cmd.</div>';
+}
+var srvStageTag = null;
+function paintSrvBox(staged, showBtn) {
+  var box = document.getElementById('srv-note');
+  if (!box) return;
+  var html = '<div id="srv-staged">' + (staged ? srvStagedHtml(staged) : '') + '</div>';
+  if (showBtn) html += '<div class="toolbar"><button class="btn" id="stage-srv">Stage server update</button></div><div class="msg" role="status" id="stage-msg"></div>';
+  box.innerHTML = html;
+  srvCache = html;
+  bindStageBtn();
+}
+function bindStageBtn() {
+  var b = document.getElementById('stage-srv');
+  if (b && srvStageTag) b.addEventListener('click', function () { onStageServer(srvStageTag); });
+}
+async function onStageServer(tag) {
+  var msg = document.getElementById('stage-msg'), btn = document.getElementById('stage-srv');
+  if (!confirm('Download and stage server ' + tag + '? Restart run.cmd after.')) return;
+  if (btn) btn.disabled = true;
+  if (msg) { msg.className = 'msg'; msg.textContent = 'Staging server ' + tag + '…'; }
+  var j = await bridgeUpdate('apply', 60000);
+  if (btn) btn.disabled = false;
+  if (!msg) return;
+  if (j && j.ok === true && typeof j.staged === 'string') {
+    msg.className = 'msg ok';
+    msg.textContent = 'Server ' + j.staged + ' staged. Restart run.cmd to use it.';
+    var line = document.getElementById('srv-staged');
+    if (line) line.innerHTML = srvStagedHtml(j.staged);
+    var box = document.getElementById('srv-note');
+    if (box) srvCache = box.innerHTML;
+  } else {
+    var err = j && typeof j.error === 'string' ? j.error : 'Local server unreachable. Make sure run.cmd is running.';
+    msg.className = 'msg err';
+    msg.textContent = 'Could not stage server update (' + err + '). Try again.';
+  }
+}
+var relCache = null, srvCache = null;
 async function checkRelease() {
   var box = document.getElementById('rel-note');
   if (!box) return;
-  if (relCache !== null) { if (relCache) box.innerHTML = relCache; return; }
-  try {
-    var res = await fetchT('https://api.github.com/repos/rizukidesz/huawei-hg8245h5-extension/releases/latest', { cache: 'no-store' }, 8000);
-    if (!res.ok) return;
-    var j = await res.json();
-    var tag = j && typeof j.tag_name === 'string' ? j.tag_name.replace(/^v/, '') : '';
+  if (relCache !== null) {
+    if (relCache) box.innerHTML = relCache;
+    var sb = document.getElementById('srv-note');
+    if (sb && srvCache) sb.innerHTML = srvCache;
+    bindStageBtn();
+    return;
+  }
+  var upd = await bridgeUpdate('check', 20000);
+  if (upd && upd.ok === true) {
+    var tag = typeof upd.latest === 'string' ? upd.latest.replace(/^v/, '') : '';
+    var cur = typeof upd.current === 'string' ? upd.current : '';
     if (tag && isNewerVer(tag, CONSOLE_VER)) {
-      relCache = '<div class="msg ok" role="status">Console v' + esc(tag) + ' is available. <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension/releases/tag/v' + esc(tag) + '" target="_blank" rel="noopener">Download it from the project Releases page.</a></div>';
+      relCache = relBannerHtml(tag);
       box.innerHTML = relCache;
     } else {
       relCache = '';
     }
+    srvStageTag = (tag && cur && isNewerVer(tag, cur)) ? tag : null;
+    paintSrvBox(typeof upd.staged === 'string' ? upd.staged : null, !!srvStageTag);
+    return;
+  }
+  if (upd && typeof upd.staged === 'string') {
+    srvStageTag = null;
+    paintSrvBox(upd.staged, false);
+  } else {
+    srvCache = '';
+  }
+  try {
+    var res = await fetchT('https://api.github.com/repos/rizukidesz/huawei-hg8245h5-extension/releases/latest', { cache: 'no-store' }, 8000);
+    if (!res.ok) { console.warn('release check fallback failed'); return; }
+    var j = await res.json();
+    var dtag = j && typeof j.tag_name === 'string' ? j.tag_name.replace(/^v/, '') : '';
+    if (dtag && isNewerVer(dtag, CONSOLE_VER)) {
+      relCache = relBannerHtml(dtag);
+      box.innerHTML = relCache;
+    } else {
+      relCache = '';
+    }
+  } catch (e) { console.warn('release check fallback failed'); }
+}
+var OTA_URL = GH_REPO_URL + '/releases/latest/download/ota.json';
+var OTA_TTL_MS = 24 * 60 * 60 * 1000;
+function otaIsPrivateHost(h) {
+  h = String(h || '').toLowerCase();
+  if (h === 'localhost' || h === '::1' || h === '[::1]') return true;
+  var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  var o = m.slice(1).map(Number);
+  if (o.some(function (x) { return x > 255; })) return false;
+  return (o[0] === 192 && o[1] === 168) || o[0] === 10 ||
+    (o[0] === 172 && o[1] >= 16 && o[1] <= 31) ||
+    (o[0] === 127 && o[1] === 0 && o[2] === 0 && o[3] === 1);
+}
+function otaValidPrivateOrigin(o) {
+  var u;
+  try {
+    u = new URL(o);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!otaIsPrivateHost(u.hostname)) return null;
+  } catch (e) { return null; }
+  return u.origin;
+}
+function otaValidateNotice(n) {
+  if (!n || typeof n !== 'object' || Array.isArray(n)) return null;
+  if (typeof n.id !== 'string' || !n.id || n.id.length > 64) return null;
+  if (typeof n.text !== 'string' || !n.text || n.text.length > 140) return null;
+  var url = null;
+  if (n.url !== undefined && n.url !== null) {
+    if (typeof n.url !== 'string') return null;
+    var u;
+    try { u = new URL(n.url); } catch (e) { return null; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    url = u.href;
+  }
+  return { id: n.id, text: n.text, url: url };
+}
+// Mirrors shared/ota-check.js validateOta; keep both in sync.
+function otaValidate(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  if (data.v !== 1) return null;
+  if (!Array.isArray(data.presets) || data.presets.length < 1 || data.presets.length > 50) return null;
+  if (!Array.isArray(data.notices) || data.notices.length > 5) return null;
+  var presets = [], notices = [], i, good;
+  for (i = 0; i < data.presets.length; i++) {
+    if (typeof data.presets[i] !== 'string') return null;
+    good = otaValidPrivateOrigin(data.presets[i]);
+    if (!good) return null;
+    if (presets.indexOf(good) < 0) presets.push(good);
+  }
+  for (i = 0; i < data.notices.length; i++) {
+    good = otaValidateNotice(data.notices[i]);
+    if (!good) return null;
+    notices.push(good);
+  }
+  return { presets: presets, notices: notices };
+}
+function otaReadCache() {
+  var raw = null, at = 0;
+  try {
+    raw = localStorage.getItem('hgconsole-ota');
+    at = parseInt(localStorage.getItem('hgconsole-ota-at') || '', 10) || 0;
+  } catch (e) { return null; }
+  if (!raw || !at) return null;
+  var data = null;
+  try { data = JSON.parse(raw); } catch (e) { return null; }
+  var good = otaValidate(data);
+  if (!good) return null;
+  return { data: good, at: at };
+}
+function otaWriteCache(data) {
+  try {
+    localStorage.setItem('hgconsole-ota', JSON.stringify(data));
+    localStorage.setItem('hgconsole-ota-at', String(Date.now()));
   } catch (e) {}
+}
+function otaWriteStore(data, at) {
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ otaSuggested: { presets: data.presets, at: (typeof at === 'number' && at) ? at : Date.now() } });
+    }
+  } catch (e) {}
+}
+function otaNoticesHtml(notices) {
+  var html = '<h3 class="h-sub">Notices</h3>';
+  notices.slice(0, 5).forEach(function (n) {
+    html += '<p>' + esc(n.text) + (n.url ? ' <a href="' + esc(n.url) + '" target="_blank" rel="noopener">More info</a>' : '') + '</p>';
+  });
+  return html;
+}
+var otaTried = false, otaCache = null;
+async function otaRender() {
+  var box = document.getElementById('ota-note');
+  if (!box) return;
+  if (otaCache !== null) { if (otaCache) box.innerHTML = otaCache; return; }
+  var cached = otaReadCache();
+  if (cached && cached.at <= Date.now() && Date.now() - cached.at < OTA_TTL_MS) {
+    otaWriteStore(cached.data, cached.at);
+    otaCache = cached.data.notices.length ? otaNoticesHtml(cached.data.notices) : '';
+    if (otaCache) box.innerHTML = otaCache;
+    return;
+  }
+  if (otaTried || offlineNow()) return;
+  otaTried = true;
+  try {
+    var res = await fetchT(OTA_URL, { cache: 'no-store' }, 8000);
+    if (!res.ok) { console.warn('ota fetch failed'); return; }
+    var len = parseInt(res.headers.get('content-length') || '', 10);
+    // Missing length is rejected like an oversize one.
+    if (!len || len > 65536) return;
+    var txt = await res.text();
+    if (txt.length > 65536) return;
+    var good = null;
+    try { good = otaValidate(JSON.parse(txt)); } catch (e) { return; }
+    if (!good) return;
+    otaWriteCache(good);
+    otaWriteStore(good);
+    otaCache = good.notices.length ? otaNoticesHtml(good.notices) : '';
+    if (otaCache) {
+      var live = document.getElementById('ota-note');
+      if (live) live.innerHTML = otaCache;
+    }
+  } catch (e) { console.warn('ota fetch failed'); }
 }
 var CLI_QUICK = [['Version', 'display version'], ['System', 'display sysinfo'], ['CPU', 'display cpu info'], ['Memory', 'display memory info'], ['Optics', 'display optic'], ['WiFi clients', 'display wifi associate'], ['Signal', 'display wlan stainfo'], ['Neighbors', 'display wifi neighbor'], ['SN', 'display sn'], ['Device info', 'display deviceInfo'], ['ONU', 'display onu info'], ['Optical mode', 'display optmode'], ['Board temp', 'display board-temperatures']];
 async function telnetRun(cmd) {

@@ -742,6 +742,9 @@ function onResetSaved() {
     keys.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
   } catch (e) {}
   try { sessionStorage.removeItem(OFF_KEY); } catch (e) {}
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) chrome.storage.local.remove('otaSuggested');
+  } catch (e) {}
   if (msg) { msg.className = 'msg ok'; msg.textContent = 'Saved data deleted.'; }
   location.reload();
 }

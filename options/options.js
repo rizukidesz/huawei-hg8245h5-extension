@@ -1,5 +1,6 @@
 import { PRESETS, isPrivateHost, validOrigin, validPrivateOrigin } from '../shared/origin-check.js';
 import { CONTENT_JS } from '../shared/content-files.js';
+import { OTA_TTL_MS, OTA_STORE_KEY, suggestAddresses } from '../shared/ota-check.js';
 
 const STORE_KEY = 'customOrigins';
 const SCRIPT_ID = 'router-custom';
@@ -124,6 +125,36 @@ function render(origins) {
     li.append(code, status, remove);
     list.append(li);
   });
+  renderSuggested(origins);
+}
+async function renderSuggested(origins) {
+  const sec = document.getElementById('suggest-sec');
+  const list = document.getElementById('suggested');
+  list.textContent = '';
+  let ota = null;
+  try {
+    const stored = await chrome.storage.local.get(OTA_STORE_KEY);
+    ota = stored[OTA_STORE_KEY];
+  } catch (e) {
+    ota = null;
+  }
+  const fresh = ota && typeof ota === 'object' && Array.isArray(ota.presets) && typeof ota.at === 'number' && ota.at <= Date.now() && Date.now() - ota.at < OTA_TTL_MS;
+  const picks = fresh ? suggestAddresses(ota.presets, origins) : [];
+  sec.hidden = picks.length === 0;
+  picks.forEach((origin) => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = origin;
+    btn.setAttribute('aria-label', 'Use ' + origin);
+    btn.addEventListener('click', () => {
+      document.getElementById('url').value = origin;
+      document.getElementById('add-form').requestSubmit();
+      document.getElementById('url').focus();
+    });
+    li.append(btn);
+    list.append(li);
+  });
 }
 
 function normalizeOrigin(raw) {
@@ -200,9 +231,13 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes[STORE_KEY]) return;
-  const next = changes[STORE_KEY].newValue;
-  render((Array.isArray(next) ? next : []).filter((o) => typeof o === 'string'));
+  if (area !== 'local') return;
+  if (changes[STORE_KEY]) {
+    const next = changes[STORE_KEY].newValue;
+    render((Array.isArray(next) ? next : []).filter((o) => typeof o === 'string'));
+  } else if (changes[OTA_STORE_KEY]) {
+    loadOrigins().then(renderSuggested).catch(() => {});
+  }
 });
 
 loadOrigins().then(render).catch(() => say('Could not load saved addresses. Reload the page.', false));

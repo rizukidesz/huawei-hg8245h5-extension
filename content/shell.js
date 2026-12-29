@@ -161,6 +161,7 @@ function bindTab(root) {
   on('cli-run', 'click', function () {
     var el = document.getElementById('cli-cmd');
     var cmd = el ? el.value.trim().replace(/\s+/g, ' ') : '';
+    // Keep in sync with telValid in server/server.js.
     if (!/^display [A-Za-z0-9 _-]{1,60}$/.test(cmd)) { var m = document.getElementById('cli-msg'); if (m) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Only display … commands are allowed.'; } return; }
     onCliRun(cmd);
   });
@@ -274,6 +275,7 @@ function bindTab(root) {
   on('snap-copy', 'click', onSnapCopy);
   on('reset-saved', 'click', onResetSaved);
   checkRelease();
+  otaRender();
   bindLabPrev(root);
   on('parental-add', 'click', onParentalAdd);
   on('ddns-add', 'click', onDdnsAdd);
@@ -347,7 +349,10 @@ function paginate(tabKey, html) {
   while (pages.length < subs.length) pages.push({ nodes: [] });
   var idx = 0;
   subs.forEach(function (s, i) { if (s[0] === (S.sub[tabKey] || subs[0][0])) idx = i; });
-  S.sub[tabKey] = subs[idx][0];
+  if (S.sub[tabKey] !== subs[idx][0]) {
+    S.sub[tabKey] = subs[idx][0];
+    try { localStorage.setItem('hgconsole-sub', JSON.stringify(S.sub)); } catch (e) {}
+  }
   var nav = '<div class="toolbar subnav" role="group" aria-label="Sub-page">' + subs.map(function (s, i) {
     return '<button class="chip" data-subm="' + tabKey + ':' + s[0] + '" aria-current="' + (i === idx) + '">' + esc(s[1]) + '</button>';
   }).join('') + '</div>';
@@ -390,6 +395,7 @@ function showPendingNotice() {
 function switchSub(tabKey, key) {
   var subs = SUBS[tabKey];
   if (!subs) return;
+  if (!subs.some(function (s) { return s[0] === key; })) return;
   if ((S.sub[tabKey] || subs[0][0]) === key) return;
   snapTab(S.tab);
   S.sub[tabKey] = key;

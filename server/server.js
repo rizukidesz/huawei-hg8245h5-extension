@@ -1,13 +1,22 @@
 // Local bridge for the HG8245H5 Console extension: read-only Telnet (POST /telnet,
-// display commands only) plus a speed test measured from the PC (POST /speed).
+// display commands only), a speed test measured from the PC (POST /speed), and a
+// release check plus server staging (POST /update).
 // GET / is a JSON status probe. Loopback only, no dependencies.
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.3.0';
-const PORT = 18745;
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+const VERSION = '0.4.0';
+const PORT = parseInt(process.env.HGCONSOLE_PORT || '18745', 10) || 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
+// Test hooks: point the release check and zip download at a local mock.
+// Production defaults are the public GitHub endpoints.
+const REPO = 'rizukidesz/huawei-hg8245h5-extension';
+const GH_API = String(process.env.HGCONSOLE_GH_API || 'https://api.github.com').replace(/\/+$/, '');
+const GH_WEB = String(process.env.HGCONSOLE_GH_WEB || 'https://github.com').replace(/\/+$/, '');
 if (process.env.QUIET === '1') console.log = function () {};
 const NODE_MAJOR = parseInt(String(process.versions.node || '').split('.')[0], 10);
 if (!NODE_MAJOR || NODE_MAJOR < 18) {
@@ -30,6 +39,7 @@ function telClean(s) {
 }
 
 // Hard whitelist: display + 1-60 safe chars. Anything else is rejected.
+// Keep in sync with the CLI check in content/shell.js.
 function telValid(cmd) {
   return typeof cmd === 'string' && /^display [A-Za-z0-9 _-]{1,60}$/.test(cmd);
 }
@@ -89,7 +99,7 @@ function telnetRun(cmd, password, host) {
 
 const CF_DOWN = 'https://speed.cloudflare.com/__down?bytes=';
 const CF_UP = 'https://speed.cloudflare.com/__up';
-let telnetBusy = false, speedBusy = false, authFails = 0;
+let telnetBusy = false, speedBusy = false, updateBusy = false, authFails = 0;
 const AUTH_MAX_FAILS = 5, AUTH_LOCK_MS = 10 * 60 * 1000;
 let authLockedUntil = 0;
 async function speedCheck(url, init, ms) {
@@ -198,6 +208,162 @@ async function handleSpeed(req, res, headers) {
     res.end(JSON.stringify({ ok: false, error: 'measurement failed' }));
   } finally { speedBusy = false; }
 }
+const ZIP_MAX = 1024 * 1024;
+const CRC_T = new Int32Array(256);
+for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1); CRC_T[n] = c; }
+function zipCrc(buf) { let c = 0xffffffff; for (let i = 0; i < buf.length; i++) c = CRC_T[(c ^ buf[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+function verTag(v) { return /^v?\d+\.\d+\.\d+$/.test(String(v || '')); }
+function stagedVer() {
+  try {
+    const src = fs.readFileSync(path.join(__dirname, 'server.js.new'), 'utf8');
+    const m = /VERSION\s*=\s*['"]([^'"]+)['"]/.exec(src);
+    return m ? m[1] : 'unknown';
+  } catch (e) { return null; }
+}
+async function fetchLatest() {
+  const r = await fetch(GH_API + '/repos/' + REPO + '/releases/latest', { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('release check failed');
+  const j = await r.json();
+  const tag = j && typeof j.tag_name === 'string' ? j.tag_name : '';
+  if (!verTag(tag)) throw new Error('release check failed');
+  return { tag: tag, ver: tag.replace(/^v/, '') };
+}
+async function readCapped(res, cap) {
+  if (!res.body) { const b = Buffer.from(await res.arrayBuffer()); if (b.length > cap) throw new Error('too big'); return b; }
+  const rd = res.body.getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > cap) { try { await rd.cancel(); } catch (e) {} throw new Error('too big'); }
+    parts.push(value);
+  }
+  return Buffer.concat(parts);
+}
+// Minimal zip reader (local headers only) for the server release asset.
+// Accepts only entries whose basename is server.js or run.cmd.
+function unzipServer(buf) {
+  const files = {};
+  let off = 0, total = 0;
+  for (;;) {
+    if (off + 30 > buf.length) break;
+    if (buf.readUInt32LE(off) !== 0x04034b50) break;
+    const flag = buf.readUInt16LE(off + 6), method = buf.readUInt16LE(off + 8);
+    const crc = buf.readUInt32LE(off + 14), csize = buf.readUInt32LE(off + 18), usize = buf.readUInt32LE(off + 22);
+    const nlen = buf.readUInt16LE(off + 26), elen = buf.readUInt16LE(off + 28);
+    if (flag & 0x0001) throw new Error('zip is encrypted');
+    if (flag & 0x0008) throw new Error('zip uses data descriptors');
+    if (method !== 0 && method !== 8) throw new Error('zip method unsupported');
+    const name = buf.toString('utf8', off + 30, off + 30 + nlen);
+    const dataAt = off + 30 + nlen + elen;
+    if (dataAt + csize > buf.length) throw new Error('zip is truncated');
+    if (usize > ZIP_MAX) throw new Error('zip entry too big');
+    if (!name || name.indexOf('\\') >= 0 || name.indexOf('..') >= 0 || name[0] === '/' || name[name.length - 1] === '/') throw new Error('zip entry rejected');
+    const base = name.split('/').pop();
+    if (base !== 'server.js' && base !== 'run.cmd') throw new Error('zip has unexpected entry');
+    if (files[base]) throw new Error('zip has duplicate entry');
+    const comp = buf.subarray(dataAt, dataAt + csize);
+    let raw;
+    // Capped inflate: a lying usize cannot force a huge allocation.
+    if (method === 8) {
+      try {
+        raw = zlib.inflateRawSync(comp, { maxOutputLength: ZIP_MAX });
+      } catch (e) {
+        if (e && e.code === 'ERR_BUFFER_TOO_LARGE') throw new Error('zip entry too big');
+        throw e;
+      }
+    } else raw = Buffer.from(comp);
+    if (raw.length !== usize || zipCrc(raw) !== crc) throw new Error('zip entry corrupt');
+    total += raw.length;
+    if (total > ZIP_MAX) throw new Error('zip too big');
+    files[base] = raw;
+    off = dataAt + csize;
+  }
+  if (!files['server.js'] || !files['run.cmd']) throw new Error('zip must hold server.js and run.cmd');
+  return files;
+}
+async function handleUpdate(req, res, headers) {
+  if (updateBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'update already running' })); return; }
+  updateBusy = true;
+  res.on('error', () => {});
+  const rb = await readJsonBody(req, res, headers, 1024);
+  if (rb.tooBig) { updateBusy = false; return; }
+  const isAborted = rb.isAborted;
+  const op = rb.json && rb.json.op;
+  console.log('update: ' + op);
+  try {
+    if (op !== 'check' && op !== 'apply') { if (!isAborted()) { res.writeHead(400, headers); res.end(JSON.stringify({ ok: false, error: 'unknown op' })); } return; }
+    if (op === 'check') {
+      const staged = stagedVer();
+      let info;
+      try { info = await fetchLatest(); }
+      catch (e) {
+        if (isAborted()) return;
+        res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+        res.end(JSON.stringify({ ok: false, error: 'update check failed', current: VERSION, staged: staged }));
+        return;
+      }
+      if (isAborted()) return;
+      res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+      res.end(JSON.stringify({ ok: true, latest: info.ver, current: VERSION, url: GH_WEB + '/' + REPO + '/releases/tag/' + info.tag, staged: staged }));
+      return;
+    }
+    const dir = __dirname;
+    const stagedJs = path.join(dir, 'server.js.new'), stagedCmd = path.join(dir, 'run.cmd.new');
+    const bakJs = path.join(dir, 'server.js.new.bak'), bakCmd = path.join(dir, 'run.cmd.new.bak');
+    const tmpJs = path.join(dir, 'server.js.apply-tmp'), tmpCmd = path.join(dir, 'run.cmd.apply-tmp');
+    const cleanTmp = () => { try { fs.unlinkSync(tmpJs); } catch (e) {} try { fs.unlinkSync(tmpCmd); } catch (e) {} };
+    try {
+      const info = await fetchLatest();
+      const zipUrl = GH_WEB + '/' + REPO + '/releases/download/' + info.tag + '/hg8245h5-console-server-' + info.ver + '.zip';
+      const r = await fetch(zipUrl, { signal: AbortSignal.timeout(30000) });
+      if (r.status === 404) throw new Error('update file not found on release');
+      if (!r.ok) throw new Error('update download failed');
+      const len = parseInt(r.headers.get('content-length') || '', 10);
+      if (len > ZIP_MAX) throw new Error('update file too big');
+      let zip;
+      try { zip = await readCapped(r, ZIP_MAX); }
+      catch (e) { throw new Error('update file too big'); }
+      const files = unzipServer(zip);
+      try { fs.unlinkSync(bakJs); } catch (e) {}
+      try { fs.unlinkSync(bakCmd); } catch (e) {}
+      let keptJs = false, keptCmd = false;
+      try { fs.renameSync(stagedJs, bakJs); keptJs = true; } catch (e) {}
+      try { fs.renameSync(stagedCmd, bakCmd); keptCmd = true; } catch (e) {}
+      try {
+        fs.writeFileSync(tmpJs, files['server.js']);
+        fs.writeFileSync(tmpCmd, files['run.cmd']);
+        fs.renameSync(tmpJs, stagedJs);
+        try { fs.renameSync(tmpCmd, stagedCmd); }
+        catch (e) { try { fs.unlinkSync(stagedJs); } catch (x) {} throw e; }
+        try { fs.unlinkSync(bakJs); } catch (e) {}
+        try { fs.unlinkSync(bakCmd); } catch (e) {}
+      } catch (e) {
+        cleanTmp();
+        try { fs.unlinkSync(stagedJs); } catch (x) {}
+        try { fs.unlinkSync(stagedCmd); } catch (x) {}
+        if (keptJs) { try { fs.renameSync(bakJs, stagedJs); } catch (x) {} }
+        if (keptCmd) { try { fs.renameSync(bakCmd, stagedCmd); } catch (x) {} }
+        throw e;
+      }
+      if (isAborted()) return;
+      res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+      res.end(JSON.stringify({ ok: true, staged: info.ver }));
+    } catch (e) {
+      cleanTmp();
+      if (isAborted()) return;
+      res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+      const msg = e && typeof e.message === 'string' && /^(update|zip|release)/.test(e.message) ? e.message : 'update failed';
+      res.end(JSON.stringify({ ok: false, error: msg }));
+    }
+  } catch (e) {
+    if (isAborted()) return;
+    res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
+    res.end(JSON.stringify({ ok: false, error: 'update failed' }));
+  } finally { updateBusy = false; }
+}
 function originOk(req) {
   const o = req.headers.origin;
   if (!o) return true;
@@ -222,10 +388,10 @@ const server = http.createServer((req, res) => {
   try { p = decodeURIComponent(String(req.url || '/').split('?')[0]); }
   catch (e) { res.writeHead(400, headers); res.end('bad url'); return; }
   if (p.indexOf('\0') >= 0) { res.writeHead(400, headers); res.end('bad url'); return; }
-  if (req.method === 'POST' && (p === '/telnet' || p === '/speed') && !originOk(req)) {
+  if (req.method === 'POST' && (p === '/telnet' || p === '/speed' || p === '/update') && !originOk(req)) {
     res.writeHead(403, headers); res.end(JSON.stringify({ ok: false, error: 'origin rejected' })); return;
   }
-  if (req.method === 'POST' && (p === '/telnet' || p === '/speed')) {
+  if (req.method === 'POST' && (p === '/telnet' || p === '/speed' || p === '/update')) {
     const ct = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (ct !== 'application/json') { res.writeHead(403, headers); res.end(JSON.stringify({ ok: false, error: 'content-type rejected' })); return; }
   }
@@ -277,6 +443,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'POST' && p === '/speed') { handleSpeed(req, res, headers); return; }
+  if (req.method === 'POST' && p === '/update') { handleUpdate(req, res, headers); return; }
   if (req.method === 'GET' && p === '/') {
     res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, headers));
     res.end(JSON.stringify({ ok: true, version: VERSION }));

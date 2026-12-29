@@ -770,10 +770,11 @@ async function onCrackStart() {
   var capNote = (truncated ? ' List capped at 100,000 candidates.' : '') + (longLines ? ' Long lines cut at 128 characters.' : '');
   crackJob = { stop: false };
   S.crackRunning = true;
+  var myCfg = S.cfgGen;
   var t0 = Date.now(), i;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Running…' + capNote;
   for (i = 0; i < cands.length; i++) {
-    if (crackJob.stop || !document.getElementById('cfg-crack-go')) break;
+    if (crackJob.stop || !document.getElementById('cfg-crack-go') || S.cfgGen !== myCfg) break;
     var hex = '';
     try { hex = pbkdf2Sha256Hex(cands[i], t.salt, 5000, 32); } catch (e) { crackJob = null; S.crackRunning = false; msg.className = 'msg err'; msg.textContent = 'Compute failed (' + i + '). Shorten the list and try again.'; return; }
     if (hex === t.want) {
@@ -791,6 +792,7 @@ async function onCrackStart() {
       await new Promise(function (r) { setTimeout(r, 0); });
     }
   }
+  if (S.cfgGen !== myCfg) { crackJob = null; S.crackRunning = false; return; }
   var done = i, el2 = (Date.now() - t0) / 1000;
   bar.style.width = Math.floor((done / cands.length) * 100) + '%';
   if (crackJob.stop) { msg.className = 'msg'; msg.textContent = 'Stopped at ' + done + '/' + cands.length + '.' + capNote; }
@@ -910,6 +912,7 @@ async function runQuickDefaults(msg) {
   (S.cfgCli || []).forEach(function (c) { if (c.hex) tgts.push(c); });
   if (!tgts.length) return;
   if (quickJob) return;
+  if (crackJob) return;
   quickJob = true;
   try {
   var i, j;

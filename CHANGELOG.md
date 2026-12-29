@@ -6,6 +6,44 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.4.0] - 2026-12-29
+
+Self-update staging plus OTA data, hardened in round 11.
+
+### Update flow
+
+- Local server stages its own update: `POST /update` checks the latest
+  release and downloads the server zip into `server.js.new` plus
+  `run.cmd.new` (verified: exactly those two entries, 1 MB cap, no path
+  traversal). `run.cmd` swaps staged files in on the next boot.
+- Popup shows an update banner with a Release zip link when a newer
+  version exists. Help > About uses the same check through the bridge
+  (direct GitHub fetch as fallback) and gains a Stage server update
+  button with a confirm step.
+- Release data file `ota.json` (built by `node scripts/ota.mjs` from the
+  shared presets plus `ota-notices.json`): About shows a notices board
+  and the options page suggests new router addresses. Strict validation,
+  24-hour cache, nothing applied automatically.
+
+### Hardening
+
+- Server unzip caps inflate before allocation; a lying size fails fast.
+- OTA fetch rejects a missing or oversize length and caps the body before parsing.
+- Release check waits 20 s; a busy bridge reports busy, not unreachable.
+- Failed OTA and fallback fetches log one console line.
+- Suggested addresses keep the original cache time; future times read as stale.
+- `run.cmd` reports a failed swap and asks for one more restart when the launcher lags.
+- Staging backs up old files and restores them when the new write fails.
+- Reset saved data also clears suggested addresses.
+- Popup links the release URL from the check response.
+- Release errors stay generic without HTTP status.
+- Crack scan and quick check guard each other and abort on a new config.
+- Failed reboot restores the console with a notice instead of stranding the page.
+- Stale sign-in countdowns stop when the page re-renders.
+- Subpage fixes persist and reject unknown keys.
+- Docs: fix history count, load order source, test-only port note.
+- Comments mark stale stats, empty suggestions, and synced checks; shadowed label renamed.
+
 ## [0.3.0] - 2026-12-29
 
 Setup, copy, and visual polish from three audits.

@@ -26,6 +26,15 @@ h1 span {
 #server.down {
   color: #be352d;
 }
+#update {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #0f7a44;
+  border-radius: 6px;
+}
+#update a {
+  color: #0f7a44;
+}
 button {
   cursor: pointer;
   font: inherit;
@@ -88,5 +97,7 @@ a:hover { color: #0c6338; }
   button:focus-visible, a:focus-visible { outline-color: #3ddc84; }
   #server.ok { color: #3ddc84; }
   #server.down { color: #ef5b52; }
+  #update { border-color: #3ddc84; }
+  #update a { color: #3ddc84; }
   h1 span { color: #93a0ab; }
 }

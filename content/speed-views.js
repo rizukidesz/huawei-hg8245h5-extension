@@ -335,26 +335,30 @@ function waitForRouter(root) {
 async function onReboot() {
   if (!confirm('Restart the router? Internet drops for 1-2 minutes.')) return;
   if (S.speedRunning) { S.speedRunning = false; S.speedStopped = true; if (S.speedAbort) S.speedAbort(); }
-  clearInterval(reloadTimer);
-  clearInterval(availTimer);
-  var root = $('#hgconsole');
-  root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">Sending restart command…</p><p>Do not power off the router.</p></div></div></div>';
   savingOps++;
   try {
     var res = await sendReboot();
     if (res.ok === null) {
-      rebootPanel(root, 'Restart sent, status uncertain', 'The connection dropped while sending the command. Watch the router lights; if they settle, choose Keep waiting.');
+      clearInterval(reloadTimer);
+      clearInterval(availTimer);
+      rebootPanel($('#hgconsole'), 'Restart sent, status uncertain', 'The connection dropped while sending the command. Watch the router lights; if they settle, choose Keep waiting.');
       return;
     }
     if (!res.ok) {
-      rebootPanel(root, 'Restart rejected', 'The router refused the command (' + errText(res.code) + '). Try again or restart from the Stock UI.');
+      S.pendingNotice = { tab: S.tab, cls: 'msg err', text: 'Restart rejected (' + errText(res.code) + '). Try again or restart from the Stock UI.' };
+      snapTab(S.tab); render(); restoreTab(S.tab); showPendingNotice();
       return;
     }
   } catch (e) {
     if (e && e.expired) return boot(true);
-    viewFatal(root, 'Restart failed (network)', 'Command not sent. Check the connection and try again.');
+    S.pendingNotice = { tab: S.tab, cls: 'msg err', text: 'Restart failed (network). Command not sent. Check the connection and try again.' };
+    snapTab(S.tab); render(); restoreTab(S.tab); showPendingNotice();
     return;
   } finally { savingOps--; }
+  clearInterval(reloadTimer);
+  clearInterval(availTimer);
+  var root = $('#hgconsole');
+  root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">Sending restart command…</p><p>Do not power off the router.</p></div></div></div>';
   waitForRouter(root);
 }
 
@@ -371,7 +375,9 @@ function viewFatal(root, title, desc) {
     location.href = '/index.asp';
   });
 }
+var signinLockGen = 0;
 function viewSignin(root, info, loginSrc) {
+  var mySignin = ++signinLockGen;
   var lock = info.lockLeft && info.lockLeft !== '0' ? 'Locked for ' + info.lockLeft + LOCK_MSG : '';
   var tries = parseInt(info.times, 10);
   var left = info.times && info.times !== '0' ? 'Attempts left before lockout: ' + (isNaN(tries) ? '?' : Math.max(0, 3 - tries)) + '.' : '';
@@ -424,11 +430,13 @@ function viewSignin(root, info, loginSrc) {
     lockLeft = parseInt(info.lockLeft, 10) || 0;
     var lockTimer = null;
     var lockTick = function () {
+      if (mySignin !== signinLockGen) { clearInterval(lockTimer); return; }
       lockLeft--;
       var lockEl = document.getElementById('signin-lock');
       if (lockLeft <= 0) {
         if (lockTimer) clearInterval(lockTimer);
         apiText('login.asp').then(function (src) {
+          if (mySignin !== signinLockGen) return;
           var left2 = 0;
           try { left2 = parseInt(parseLoginVars(src || '').lockLeft, 10) || 0; } catch (e) { left2 = 0; }
           if (left2 > 0) {
@@ -442,6 +450,7 @@ function viewSignin(root, info, loginSrc) {
             if (signinGo) signinGo.disabled = false;
           }
         }, function () {
+          if (mySignin !== signinLockGen) return;
           var le4 = document.getElementById('signin-lock');
           if (le4) le4.textContent = '';
           if (signinGo) signinGo.disabled = false;
@@ -498,6 +507,7 @@ async function loadWan(light) {
   var gotWan = false;
   for (var i = 0; i < order.length; i++) {
     if (S.tabGen !== myGen && S.tabGen) return;
+    // Light load skips stats; wanStats stays stale until a full load.
     if (light && gotWan) break;
     if (order[i] === 'list') {
       try {
