@@ -1,4 +1,4 @@
-// HG8245H5 Console content 82-lab.js: lab endpoint probe, redaction, DNS origin reset.
+// HG8245H5 Console content lab.js: lab endpoint probe, redaction, DNS origin reset.
 // Part 9 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var LAB_PATHS = [

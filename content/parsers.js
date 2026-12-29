@@ -1,4 +1,4 @@
-// HG8245H5 Console content 20-parse.js: string and JS arg utils, ASP page parsers, config XML helpers.
+// HG8245H5 Console content parsers.js: string and JS arg utils, ASP page parsers, config XML helpers.
 // Part 2 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function $(sel, root) { return (root || document).querySelector(sel); }

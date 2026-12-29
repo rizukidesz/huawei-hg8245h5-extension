@@ -1,4 +1,4 @@
-// HG8245H5 Console content 80-handlers.js: save handlers, availability, snapshots, history, debug log.
+// HG8245H5 Console content handlers.js: save handlers, availability, snapshots, history, debug log.
 // Part 8 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function withCoverFailed(res) {

@@ -1,4 +1,4 @@
-// HG8245H5 Console content 84-config.js: WAN forwards, accounts, profiles, crack, config analysis.
+// HG8245H5 Console content config-tools.js: WAN forwards, accounts, profiles, crack, config analysis.
 // Part 10 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function wanForwards() {

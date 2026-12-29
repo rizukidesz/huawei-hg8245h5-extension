@@ -3,17 +3,17 @@
 // cannot import it, so keep its content_scripts js entry equal to this list.
 // The release builder and the test harness both check that they match.
 export const CONTENT_JS = [
-  'content/10-const.js',
-  'content/20-parse.js',
-  'content/30-crypto-net.js',
-  'content/40-writers.js',
-  'content/50-ui-base.js',
-  'content/60-tabs.js',
-  'content/70-shell.js',
-  'content/80-handlers.js',
-  'content/82-lab.js',
-  'content/84-config.js',
-  'content/86-speed-views.js',
-  'content/88-app.js',
-  'content/99-boot.js'
+  'content/constants.js',
+  'content/parsers.js',
+  'content/crypto-net.js',
+  'content/writers.js',
+  'content/ui-base.js',
+  'content/tabs.js',
+  'content/shell.js',
+  'content/handlers.js',
+  'content/lab.js',
+  'content/config-tools.js',
+  'content/speed-views.js',
+  'content/app.js',
+  'content/boot.js'
 ];

@@ -1,4 +1,4 @@
-// HG8245H5 Console 0.2.0 content 10-const.js: page paths, config nodes, storage keys, tabs, presets, attributions.
+// HG8245H5 Console 0.2.0 content constants.js: page paths, config nodes, storage keys, tabs, presets, attributions.
 // Part 1 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var WLAN_PAGE = 'html/amp/wlanbasic/WlanBasic.asp';

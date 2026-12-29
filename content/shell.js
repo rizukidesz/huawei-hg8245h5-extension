@@ -1,4 +1,4 @@
-// HG8245H5 Console content 70-shell.js: render, bindings, tab and subpage switch, gauges, loaders.
+// HG8245H5 Console content shell.js: render, bindings, tab and subpage switch, gauges, loaders.
 // Part 7 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function render() {

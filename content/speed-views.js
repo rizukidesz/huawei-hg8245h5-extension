@@ -1,4 +1,4 @@
-// HG8245H5 Console content 86-speed-views.js: speed test, reboot, loading and login views.
+// HG8245H5 Console content speed-views.js: speed test, reboot, loading and login views.
 // Part 11 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var SPEED = {

@@ -1,4 +1,4 @@
-// HG8245H5 Console content 30-crypto-net.js: sha256, AES, HW decrypt, CRC, audit, session, fetch layer, login.
+// HG8245H5 Console content crypto-net.js: sha256, AES, HW decrypt, CRC, audit, session, fetch layer, login.
 // Part 3 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var SHA256_HK = null;

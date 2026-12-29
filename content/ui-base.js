@@ -1,4 +1,4 @@
-// HG8245H5 Console content 50-ui-base.js: icons, theme, CSS, formatters, validators, shared state, HTML helpers.
+// HG8245H5 Console content ui-base.js: icons, theme, CSS, formatters, validators, shared state, HTML helpers.
 // Part 5 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var ICONS = {

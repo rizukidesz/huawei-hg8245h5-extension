@@ -1,4 +1,4 @@
-// HG8245H5 Console content 99-boot.js: settings migrate, start, console boot call.
+// HG8245H5 Console content boot.js: settings migrate, start, console boot call.
 // Part 13 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var TAB_V1 = { ringkasan: 'overview', diagnosis: 'diagnostics', lanjut: 'advanced', jaringan: 'network', sistem: 'system', bantuan: 'help' };

@@ -1,4 +1,4 @@
-// HG8245H5 Console content 60-tabs.js: per-tab pages, QR, role, server and release checks, Telnet bridge.
+// HG8245H5 Console content tabs.js: per-tab pages, QR, role, server and release checks, Telnet bridge.
 // Part 6 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function tabOverview() {

@@ -1,4 +1,4 @@
-// HG8245H5 Console content 88-app.js: device merge, boot, notifications, palette, pill, CSS inject.
+// HG8245H5 Console content app.js: device merge, boot, notifications, palette, pill, CSS inject.
 // Part 12 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function mergeSta() {

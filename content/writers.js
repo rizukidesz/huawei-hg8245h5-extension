@@ -1,4 +1,4 @@
-// HG8245H5 Console content 40-writers.js: router write calls, JSON storage, locks, capture, path probes.
+// HG8245H5 Console content writers.js: router write calls, JSON storage, locks, capture, path probes.
 // Part 4 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function wifiParams(r, ssid, password, advertised, enabled) {

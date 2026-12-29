@@ -12,7 +12,7 @@ issues.
   data.
 - `content/*.js` uses `var`, `function`, no modules (async/await and Web APIs allowed) to match the userscript it ports. Extension pages use modern JS.
 - Keep versions in sync: `manifest.json`, `CONSOLE_VER` in
-  `content/10-const.js`, and `VERSION` in `server/server.js`
+  `content/constants.js`, and `VERSION` in `server/server.js`
   always carry the same number.
 - Icons are generated: edit `scripts/icon.mjs`, rerun it, commit the PNGs.
 - No dependencies in the repo. Test harnesses live outside the repo and
