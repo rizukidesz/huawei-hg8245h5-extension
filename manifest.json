@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "HG8245H5 Console",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "Modern dashboard for the Huawei HG8245H5 router: overview, WiFi, diagnostics plus speed test, advanced, network, system, super-admin, help. Data straight from the router, no cloud account.",
   "minimum_chrome_version": "116",
   "icons": {
@@ -45,7 +45,7 @@
         "http://10.0.0.1/*",
         "https://10.0.0.1/*"
       ],
-      "js": ["content/console.js"],
+      "js": ["content/10-const.js", "content/20-parse.js", "content/30-crypto-net.js", "content/40-writers.js", "content/50-ui-base.js", "content/60-tabs.js", "content/70-shell.js", "content/80-handlers.js", "content/82-lab.js", "content/84-config.js", "content/86-speed-views.js", "content/88-app.js", "content/99-boot.js"],
       "run_at": "document_start",
       "all_frames": false
     }

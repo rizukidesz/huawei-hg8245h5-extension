@@ -4,7 +4,7 @@
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.1.7';
+const VERSION = '0.2.0';
 const PORT = 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';

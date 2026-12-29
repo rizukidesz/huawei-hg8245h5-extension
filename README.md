@@ -1,13 +1,96 @@
-# HG8245H5 Console (extension)
+<p align="center"><img src="icons/icon128.png" width="64" height="64" alt="HG8245H5 Console icon"></p>
 
-![version](https://img.shields.io/badge/version-0.1.7-blue)
-![license](https://img.shields.io/badge/license-MIT-green)
-![mv3](https://img.shields.io/badge/manifest-MV3-orange)
+<h1 align="center">HG8245H5 Console</h1>
 
-A Chromium extension that replaces the stock web UI of the Huawei HG8245H5
-router with a modern dashboard: overview, WiFi, diagnostics plus speed test, advanced, network, system, super-admin, help. Data comes straight from the
-router, no cloud account. This is the same console as the userscript edition,
-packaged as Manifest V3 so it installs without a userscript manager.
+<p align="center">A Chromium extension that replaces the stock web UI of the Huawei HG8245H5 router with a modern dashboard.</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="version 0.2.0">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="license MIT">
+  <img src="https://img.shields.io/badge/manifest-MV3-orange" alt="manifest V3">
+  <img src="https://img.shields.io/badge/Chrome-116+-yellowgreen" alt="Chrome 116 or newer">
+  <img src="https://img.shields.io/badge/Node-18+-yellowgreen" alt="Node 18 or newer">
+</p>
+
+Overview, WiFi, diagnostics plus speed test, advanced, network, system,
+super-admin, help. Data comes straight from the router, no cloud account.
+This is the same console as the userscript edition, packaged as Manifest V3
+so it installs without a userscript manager.
+
+## Stats
+
+Every number below is measured from this repo, not estimated.
+
+| Fact | Count | How to verify |
+| ---- | ----- | ------------- |
+| Content modules | 13 files, 7,455 lines | `wc -l` over the 13 files in the module map |
+| Tabs and subpages | 8 tabs, 47 subpages | `TABS` and `SUBS` in `content/10-const.js` |
+| Fix history | 109 entries across 7 rounds (0.1.1 to 0.1.7) | Bullets counted in `CHANGELOG.md` |
+| Router coverage | 6 preset gateways over http and https, up to 50 custom origins | `PRESETS` in `shared/origin-check.js`, cap in `options/options.js` |
+| Server endpoints | 3 (`GET /`, `POST /telnet`, `POST /speed`) | Route table in `server/server.js` |
+| Dependencies | 0 | No package.json, no vendored code |
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph ROUTER["Router gateway page"]
+        ASP["ASP status pages"]
+        CGI["set.cgi write endpoint"]
+    end
+    subgraph EXT["Extension, Manifest V3"]
+        CS["Content scripts, in load order<br>10-const to 99-boot"]
+        POP["Toolbar popup<br>version, server status, open router"]
+        OPT["Options page<br>custom router addresses"]
+        SW["Service worker<br>onboard on install, restore on start"]
+    end
+    subgraph PC["This PC, loopback only"]
+        SRV["Local server on port 18745<br>status probe, Telnet bridge, PC speed test"]
+    end
+    subgraph NET["Internet, only when used"]
+        SPD["Cloudflare and jsDelivr<br>speed test"]
+        IP["ipapi.co with ipify fallback<br>public IP lookup"]
+        GH["api.github.com<br>release check"]
+    end
+    ASP --> CS
+    CS --> CGI
+    OPT & SW -.-> CS
+    CS --> SRV
+    POP --> SRV
+    CS --> SPD
+    CS --> IP
+    CS --> GH
+```
+
+The console runs on the router page itself, so it reads router pages and
+posts writes with the same session the browser already has. The service
+worker does no polling. It only opens the options page after install and
+re-registers custom addresses when the browser starts.
+
+## Module map
+
+The console loads as plain classic scripts in one shared scope, in this
+order. There are no imports between them and no build step.
+
+| File | Contents | Lines |
+| ---- | -------- | ----- |
+| `content/10-const.js` | Page paths, config nodes, storage keys, tabs, presets, attributions | 133 |
+| `content/20-parse.js` | String and JS arg utils, ASP page parsers, config XML helpers | 854 |
+| `content/30-crypto-net.js` | sha256, AES, HW decrypt, CRC, audit, session, fetch layer, login | 507 |
+| `content/40-writers.js` | Router write calls, JSON storage, locks, capture, path probes | 489 |
+| `content/50-ui-base.js` | Icons, theme, CSS, formatters, validators, shared state, HTML helpers | 414 |
+| `content/60-tabs.js` | Per-tab pages, QR, role, server and release checks, Telnet bridge | 949 |
+| `content/70-shell.js` | Render, bindings, tab and subpage switch, gauges, loaders | 503 |
+| `content/80-handlers.js` | Save handlers, availability, snapshots, history, debug log | 868 |
+| `content/82-lab.js` | Lab endpoint probe, redaction, DNS origin reset | 455 |
+| `content/84-config.js` | WAN forwards, accounts, profiles, crack, config analysis | 1082 |
+| `content/86-speed-views.js` | Speed test, reboot, loading and login views | 558 |
+| `content/88-app.js` | Device merge, boot, notifications, palette, pill, CSS inject | 495 |
+| `content/99-boot.js` | Settings migrate, start, console boot call | 148 |
+
+`CONSOLE_VER` lives in `content/10-const.js`. The file list lives in
+`shared/content-files.js`; `manifest.json` keeps an equal copy because
+static JSON cannot import.
 
 ## Install
 
@@ -30,9 +113,10 @@ account, which is not in the budget right now. If you can help with that,
 open an issue.
 
 Release zips carry an allowlist only. Extension: `manifest.json` plus
-`background/`, `content/`, `icons/`, `options/`, `popup/`, `shared/` (shared origin module),
-`LICENSE`. Server: `server/server.js`, `server/run.cmd` (inside a `server/` folder). Build them with
-`node scripts/zip.mjs` (deterministic, no dependencies).
+`background/`, `content/` (the 13 module files), `icons/`, `options/`,
+`popup/`, `shared/`, `LICENSE`. Server: `server/server.js`, `server/run.cmd`
+(inside a `server/` folder). Build them with `node scripts/zip.mjs`
+(deterministic, no dependencies).
 
 ## Extension vs userscript
 
@@ -127,7 +211,7 @@ they run on the router origin.
 - [ ] Chrome Web Store release (blocked on the developer fee, see Install).
 - [ ] Firefox port, if the scripting API gap stays small.
 - [ ] More preset gateway addresses for common Huawei defaults.
-- [x] About tab version notice when a new release is published.
+- [x] About tab version notice when a new release is published (shipped in 0.1.1).
 
 Will not do: cloud accounts, analytics, or write-capable Telnet. The bridge
 stays read-only by design.
@@ -142,18 +226,20 @@ never commit secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.1.7.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.2.0.
 
 ## File map
 
-- `manifest.json`: MV3 manifest (action, options, background, permissions).
-- `content/console.js`: the console, ported from the userscript.
+- `manifest.json`: MV3 manifest (action, options, background, permissions, content script order).
+- `content/`: the console as 13 classic scripts (see the module map).
+- `shared/content-files.js`: single source for the content script file list.
+- `shared/origin-check.js`: shared preset and private-host checks.
 - `background/service-worker.js`: install onboarding, custom origin restore.
 - `popup/`: toolbar popup (version, server status, open router).
 - `options/`: options page (custom router addresses, server notes).
 - `server/`: local bridge (`server.js`, `run.cmd`).
 - `icons/`: extension icons, generated by `scripts/icon.mjs`.
-- `scripts/zip.mjs`: deterministic release zip builder (output in `dist/`, never committed).
+- `scripts/`: `zip.mjs` builder, `icon.mjs` generator, `crc.mjs` helper (output in `dist/`, never committed).
 - `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`: docs.
 
 ## Server endpoints
@@ -163,7 +249,7 @@ All notable changes live in `CHANGELOG.md`. Latest release: 0.1.7.
 | Method | Path | Purpose |
 | ------ | ---- | ------- |
 | GET | `/` | Status probe (JSON `{ok, version}`) |
-| POST | `/telnet` | Read-only Telnet bridge (`display …` commands only; settles 4 s, output cut at 64,000 characters) |
+| POST | `/telnet` | Read-only Telnet bridge (`display ...` commands only; settles 4 s, output cut at 64,000 characters) |
 | POST | `/speed` | Speed test (`probe`, `down`, `up`) measured from the PC |
 
 Any other path returns 404. Only one Telnet and one speed test run at a
@@ -172,4 +258,4 @@ time (extra calls get 429).
 ## Attribution
 
 Protocols were mapped from open-source research. The full list is inside
-the console (Help > Attribution).
+the console (Help > Attribution) and in `content/10-const.js`.

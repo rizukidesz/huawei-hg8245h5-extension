@@ -1,8 +1,10 @@
-import { validPrivateOrigin } from '../shared/origin-check.js';
+import { PRESETS, validPrivateOrigin } from '../shared/origin-check.js';
+import { CONTENT_JS } from '../shared/content-files.js';
 
 // Re-registers the custom router addresses on every browser start. Content
 // scripts declared in the manifest cover six preset gateway addresses; anything the
-// user added on the options page lives here. Mirrors options.js.
+// user added on the options page lives here. Mirrors options.js, including the
+// shared file list. manifest.json keeps its own copy (static JSON cannot import).
 async function ensureCustomScripts() {
   const stored = await chrome.storage.local.get('customOrigins');
   const saved = stored.customOrigins;
@@ -10,7 +12,8 @@ async function ensureCustomScripts() {
     .filter((o) => typeof o === 'string' && o.length > 0);
   const list = raw
     .map(validPrivateOrigin)
-    .filter((o) => o !== null);
+    .filter((o) => o !== null)
+    .filter((o) => !PRESETS.includes(o));
   if (Array.isArray(saved) && list.length !== raw.length) {
     try { await chrome.storage.local.set({ customOrigins: list }); } catch (e) {}
   }
@@ -23,7 +26,7 @@ async function ensureCustomScripts() {
     await chrome.scripting.registerContentScripts([{
       id: 'router-custom',
       matches: list.map((o) => o + '/*'),
-      js: ['content/console.js'],
+      js: [...CONTENT_JS],
       runAt: 'document_start',
       allFrames: false
     }]);

@@ -10,9 +10,9 @@ issues.
 - MV3 allows no remote code: no external scripts, no dynamic `eval`, no
   fetching executable code. Fetched data (speed test, IP lookup) stays
   data.
-- `content/console.js` uses `var`, `function`, no modules (async/await and Web APIs allowed) to match the userscript it ports. Extension pages use modern JS.
+- `content/*.js` uses `var`, `function`, no modules (async/await and Web APIs allowed) to match the userscript it ports. Extension pages use modern JS.
 - Keep versions in sync: `manifest.json`, `CONSOLE_VER` in
-  `content/console.js`, and `VERSION` in `server/server.js`
+  `content/10-const.js`, and `VERSION` in `server/server.js`
   always carry the same number.
 - Icons are generated: edit `scripts/icon.mjs`, rerun it, commit the PNGs.
 - No dependencies in the repo. Test harnesses live outside the repo and
@@ -20,18 +20,44 @@ issues.
 - Never commit secrets: no serial numbers, password hashes, passwords, LAN
   captures, or unit notes. Bug reports must redact them too.
 
+## Content modules
+
+The console is 13 classic scripts in `content/`, loaded in numeric order
+into one shared global scope (the extension isolated world). No imports
+between them, no build step.
+
+- Numeric prefix sets the load order. Never reorder by renaming without
+  moving the code too; scope is shared, so order is behavior.
+- One shared scope means: no top-level `return`, no IIFE wrapper, no
+  duplicate top-level names. New code goes in the module that owns its
+  neighbors, appended in a sensible spot, never in a new file unless the
+  list below grows with it.
+- Each file starts with a 2-line header (module name plus order note)
+  and `'use strict';`, then verbatim console code.
+- The file list lives in `shared/content-files.js`, imported by the
+  options page, the service worker, and `scripts/zip.mjs`. `manifest.json`
+  keeps an equal copy because static JSON cannot import. All four must match.
+- After touching any module: run `node --check` on every JS file, then
+  run the concat check (join the 13 bodies in manifest order, strip the
+  3 header lines per file, diff against the expected body). A clean
+  refactor diff shows only intended lines.
+
 ## Release zips
 
-Extension zip: `manifest.json` plus `background/`, `content/`, `icons/`,
-`options/`, `popup/`, `shared/`, `LICENSE`. Server: `server/server.js`, `server/run.cmd` (inside a `server/` folder). Nothing else ships. Build them with `node scripts/zip.mjs`.
+Extension zip: `manifest.json` plus `background/`, `content/` (the 13 module
+files), `icons/`, `options/`, `popup/`, `shared/`, `LICENSE`. Server:
+`server/server.js`, `server/run.cmd` (inside a `server/` folder). Nothing else
+ships. Build them with `node scripts/zip.mjs`, which refuses to build when
+the manifest file list differs from `shared/content-files.js`.
 
 ## Workflow
 
 1. Fork and branch from `main`.
 2. Make the smallest change that fixes the issue. Match surrounding style.
-3. After touching the console, confirm the port still matches the
-   userscript source apart from the header, `CONSOLE_VER`, `checkRelease`,
-   `checkServerVer`, and `paletteLastFocus`; beyond that it matches.
+3. After touching the console, run the concat check: the 13 module bodies
+   joined in manifest order must equal the expected body except intended
+   lines. (The port has diverged from the userscript through seven fix
+   rounds, so the old line-match rule no longer applies.)
 4. Run `node --check` on every JS file you touched.
 5. Open a pull request describing what changed, why, and how you tested it.
 

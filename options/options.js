@@ -1,4 +1,5 @@
 import { PRESETS, isPrivateHost, validOrigin, validPrivateOrigin } from '../shared/origin-check.js';
+import { CONTENT_JS } from '../shared/content-files.js';
 
 const STORE_KEY = 'customOrigins';
 const SCRIPT_ID = 'router-custom';
@@ -17,8 +18,14 @@ async function loadOrigins() {
 }
 
 // Registration mirrors background/service-worker.js: at most one extra
-// content script, rebuilt from storage on every change.
+// content script, rebuilt from storage on every change. Both import the
+// file list from shared/content-files.js; manifest.json keeps its own
+// copy because static JSON cannot import.
 async function applyOrigins(origins, basis) {
+  if (navigator.locks && navigator.locks.request) return navigator.locks.request('hgconsole-origins', function () { return applyOriginsInner(origins, basis); });
+  return applyOriginsInner(origins, basis);
+}
+async function applyOriginsInner(origins, basis) {
   const fresh = await loadOrigins().catch(() => []);
   const base = Array.isArray(basis) ? basis : fresh;
   const removed = base.filter((o) => !origins.includes(o));
@@ -42,7 +49,7 @@ async function applyOrigins(origins, basis) {
       await chrome.scripting.registerContentScripts([{
         id: SCRIPT_ID,
         matches: valid.map((o) => o + '/*'),
-        js: ['content/console.js'],
+        js: [...CONTENT_JS],
         runAt: 'document_start',
         allFrames: false
       }]);
@@ -59,7 +66,7 @@ async function applyOrigins(origins, basis) {
         await chrome.scripting.registerContentScripts([{
           id: SCRIPT_ID,
           matches: prevValid.map((o) => o + '/*'),
-          js: ['content/console.js'],
+          js: [...CONTENT_JS],
           runAt: 'document_start',
           allFrames: false
         }]);

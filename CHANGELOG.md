@@ -6,6 +6,30 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.2.0] - 2026-12-29
+
+Modular console split plus docs. The save guard now uses flags.
+
+### Modular
+
+- Content script split from one 7,344-line file into 13 ordered classic
+  scripts in `content/` (7,455 lines total with headers).
+- The split keeps one shared global scope, so all cross-module state
+  keeps working. The save guard (beforeunload while a save runs) now
+  uses flags instead of a disabled-button query.
+- File list lives in `shared/content-files.js`, imported by the options
+  page, the service worker, and the release builder. `manifest.json`
+  keeps an equal copy because static JSON cannot import.
+- Release builder reads the shared list and refuses to build when the
+  manifest copy differs.
+- Split keeps the same order and shared scope; the body diff against
+  the old file is limited to the 0.2.0 guard-flag items.
+
+### Docs
+
+- README rewritten: hero, verified stats, architecture diagram, module map.
+- Contributing guide gains content module rules (order, scope, checks).
+
 ## [0.1.7] - 2026-12-29
 
 Boot, copy, and validation fixes.

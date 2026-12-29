@@ -1,16 +1,18 @@
 // Builds deterministic release zips with the Node standard library only.
-// Extension: manifest plus background/content/icons/options/popup/shared and LICENSE.
-// Server: server.js and run.cmd. Deflated entries, sorted names, fixed mtime.
+// Extension: manifest plus background/icons/options/popup/shared, the content
+// scripts from shared/content-files.js, and LICENSE. Server: server.js and
+// run.cmd. Deflated entries, sorted names, fixed mtime.
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { crc32 } from './crc.mjs';
+import { CONTENT_JS } from '../shared/content-files.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'dist');
 
-const EXT_DIRS = ['background', 'content', 'icons', 'options', 'popup', 'shared'];
+const EXT_DIRS = ['background', 'icons', 'options', 'popup', 'shared'];
 const EXT_FILES = ['manifest.json', 'LICENSE'];
 const SERVER_FILES = ['server/server.js', 'server/run.cmd'];
 
@@ -21,7 +23,10 @@ function collect(dir) {
     const rel = join(dir, e.name);
     const full = join(root, rel);
     if (e.isDirectory()) out.push(...collect(rel));
-    else if (e.isFile()) out.push(rel);
+    else if (e.isFile()) {
+      if (!/\.(js|html|css|png)$/.test(e.name)) throw new Error('unexpected file in zip: ' + rel);
+      out.push(rel);
+    }
   }
   return out;
 }
@@ -96,9 +101,8 @@ function zipBytes(names) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-function version() {
-  const m = JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
-  return m.version;
+function manifest() {
+  return JSON.parse(readFileSync(join(root, 'manifest.json'), 'utf8'));
 }
 
 function build(names, file) {
@@ -113,7 +117,12 @@ function build(names, file) {
   console.log('wrote ' + relative(root, out) + ' (' + names.length + ' files)');
 }
 
-const ver = version();
-const extNames = [...EXT_FILES, ...EXT_DIRS.flatMap(collect)];
+const m = manifest();
+const ver = m.version;
+const manifestJs = (m.content_scripts && m.content_scripts[0] && m.content_scripts[0].js) || [];
+if (JSON.stringify(manifestJs) !== JSON.stringify(CONTENT_JS)) {
+  throw new Error('manifest content_scripts js differs from shared/content-files.js');
+}
+const extNames = [...EXT_FILES, ...EXT_DIRS.flatMap(collect), ...CONTENT_JS];
 build(extNames, 'hg8245h5-console-ext-' + ver + '.zip');
 build(SERVER_FILES, 'hg8245h5-console-server-' + ver + '.zip');
