@@ -145,7 +145,7 @@ function pskFromConfig(xml, instance) {
       var plain = '';
       try { plain = hwFieldPlain(list[i].kp) || ''; } catch (e) { plain = ''; }
       if (plain) return plain;
-      return 'KP (encrypted, unsupported)';
+      return 'KP-UNSUPPORTED';
     }
     return null;
   }
@@ -160,20 +160,20 @@ async function onRevealPsk(i, link) {
   try {
     var pw = pskFromConfig(await fetchConfigText(), r.instance);
     msg = document.getElementById('msg' + i) || msg;
-    if (pw === 'KP (encrypted, unsupported)') {
+    if (pw === 'KP-UNSUPPORTED') {
       if (link.isConnected) link.textContent = old;
-      msg.className = 'msg'; msg.textContent = 'KP (encrypted, unsupported). Type one to change it.';
+      msg.className = 'msg'; msg.textContent = 'Encrypted key (KP, unsupported). Type a new password to change it.';
     } else if (pw) {
       r.password = pw; r.masked = false;
       var inp = document.querySelector('#hgconsole input[data-f="password"][data-i="' + i + '"]');
       if (inp) { inp.value = pw; inp.type = 'text'; inp.placeholder = ''; setTimeout(function () { try { inp.type = 'password'; } catch (e2) {} var e3 = document.querySelector('#hgconsole [data-eye="' + i + '"]'); if (e3) { e3.classList.remove('icon-on'); e3.setAttribute('aria-pressed', 'false'); e3.setAttribute('aria-label', 'Show password'); e3.setAttribute('title', 'Show password'); e3.innerHTML = ICONS.eye; } }, 15000); }
       var eye = document.querySelector('#hgconsole [data-eye="' + i + '"]');
       if (eye) { eye.classList.add('icon-on'); eye.setAttribute('aria-pressed', 'true'); eye.setAttribute('aria-label', 'Hide password'); eye.setAttribute('title', 'Hide password'); eye.innerHTML = ICONS.eyeOff; }
-      link.parentElement.textContent = 'The real password is visible from the config.';
+      link.parentElement.textContent = 'The real password is shown in the field for 15 seconds.';
       msg.className = 'msg ok'; msg.textContent = 'Password found in config.';
     } else {
       if (link.isConnected) link.textContent = old;
-      msg.className = 'msg err'; msg.textContent = 'Password not found in config. Type one to change it.';
+      msg.className = 'msg err'; msg.textContent = 'Password not found in config. Type a new password to change it.';
     }
   } catch (e) {
     if (e && e.expired) return boot(true);

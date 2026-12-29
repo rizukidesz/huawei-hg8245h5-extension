@@ -4,7 +4,7 @@
 // Run: node server.js (or double-click run.cmd).
 const http = require('http');
 const net = require('net');
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const PORT = 18745;
 const TELNET_PORT = 23;
 const ROUTER = process.env.ROUTER || '192.168.100.1';
@@ -48,7 +48,7 @@ function telnetRun(cmd, password, host) {
       setTimeout(() => { try { sock.destroy(); } catch (e) {} }, 300);
       resolve(r);
     }
-    sock.on('timeout', () => finish({ ok: false, error: 'port 23 unreachable. Turn on Telnet LAN in Device Access Control.' }));
+    sock.on('timeout', () => finish({ ok: false, error: 'Port 23 unreachable. Turn on Telnet LAN in Device Access Control.' }));
     sock.on('error', (e) => finish({ ok: false, error: 'telnet: ' + (e.code || 'connect failed') }));
     sock.on('close', () => finish({ ok: false, error: 'telnet connection dropped' }));
     sock.on('data', (d) => {
@@ -232,7 +232,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && p === '/telnet') {
     if (authLockedUntil && Date.now() >= authLockedUntil) { authFails = 0; authLockedUntil = 0; }
     if (Date.now() < authLockedUntil) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'Too many wrong passwords. Try again in 10 minutes.' })); return; }
-    if (telnetBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'bridge busy, retry shortly' })); return; }
+    if (telnetBusy) { res.writeHead(429, headers); res.end(JSON.stringify({ ok: false, error: 'bridge busy. Try again shortly.' })); return; }
     telnetBusy = true;
     res.on('error', () => {});
     readJsonBody(req, res, headers, 8192).then(async (rb) => {
@@ -242,7 +242,7 @@ const server = http.createServer((req, res) => {
       const cmd = j && typeof j.cmd === 'string' ? j.cmd.trim().replace(/\s+/g, ' ') : '';
       const pw = j && typeof j.password === 'string' ? j.password : '';
       const bad = (code, msg) => { telnetBusy = false; if (isAborted()) return; res.writeHead(code, headers); res.end(JSON.stringify({ ok: false, error: msg })); };
-      if (!telValid(cmd)) return bad(400, 'command rejected (display only …)');
+      if (!telValid(cmd)) return bad(400, 'Command rejected (display commands only)');
       if (!pw || !pw.trim() || pw.length > 64 || /[\r\n]/.test(pw)) return bad(400, 'password empty or invalid');
       const rawHost = j && typeof j.host === 'string' ? j.host : '';
       if (rawHost && !isPrivateHost(rawHost)) return bad(400, 'host must be a private LAN address');
@@ -285,7 +285,7 @@ const server = http.createServer((req, res) => {
   res.writeHead(404, headers); res.end('nf'); return;
 });
 server.on('error', (e) => {
-  if (e && e.code === 'EADDRINUSE') console.error('Port ' + PORT + ' is already in use. Close the other local server first.');
+  if (e && e.code === 'EADDRINUSE') console.error('Port ' + PORT + ' is already in use. Close the other Local server first.');
   else console.error('Local server failed: ' + (e && e.message ? e.message : e));
   process.exit(1);
 });

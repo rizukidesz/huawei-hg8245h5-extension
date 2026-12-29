@@ -378,7 +378,7 @@ function readErr(e) {
 function userErr(msg) {
   var m = String(msg == null ? 'network' : msg);
   if (m === 'verify-unreadable') return 'Sent, but the result could not be verified. Reload data and check.';
-  if (m === 'no token') return 'Session token missing. Reload console and try again.';
+  if (m === 'no token') return 'Session token missing. Reload data and try again.';
   if (m === 'timeout') return 'The router took too long to answer. Try again.';
   if (m.indexOf('http-') === 0) return 'The router answered with an error (' + m + '). Try again.';
   if (m === 'bad config') return 'Not a valid config file. Pick a file exported by this console.';

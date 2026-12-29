@@ -1,4 +1,4 @@
-// HG8245H5 Console content speed-views.js: speed test, reboot, loading and login views.
+// HG8245H5 Console content speed-views.js: speed test, reboot, loading and sign-in views.
 // Part 11 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var SPEED = {
@@ -8,14 +8,15 @@ var SPEED = {
   jsDown: ['https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js', 'https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css'],
   capDown: 60e6, capDownAlt: 30e6, capUp: 20e6
 };
-var TACH_KEY = 'hgconsole-speedlocal';
+var SPEED_KEY = 'hgconsole-speedlocal';
+var LOCK_MSG = ' seconds after repeated failures. Wait for the countdown, then try again.';
 var speedSrvFail = 0;
 function speedBust(url) {
   return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'x=' + Date.now().toString(36) + Math.floor(Math.random() * 1e9).toString(36);
 }
 function speedResHtml() {
   var s = S.speed;
-  if (!s) return '<p class="dim" style="font-size:13px">Measures ping, download, upload. Needs internet; uses about ' + Math.round((SPEED.capDown + SPEED.capUp) / 1e6) + ' MB of data.</p>';
+  if (!s) return '<p class="dim" style="font-size:13px">Measures ping, download, upload. Needs an internet connection; uses about ' + Math.round((SPEED.capDown + SPEED.capUp) / 1e6) + ' MB of data.</p>';
   return kvHtml([
     ['Ping LAN', s.lan == null ? '-' : s.lan.toFixed(0) + ' ms'],
     ['Ping internet', s.net == null ? '-' : s.net.toFixed(0) + ' ms (jitter ' + s.jit.toFixed(0) + ' ms' + (s.pingSrv ? ', ' + s.pingSrv : '') + ')'],
@@ -87,7 +88,7 @@ async function speedLatencyCF(times) {
 }
 async function bridgeSpeed(body, ms) {
   if (typeof location !== 'undefined' && location.protocol === 'https:') {
-    return { ok: false, code: 'https-blocked', error: 'Local server needs the router page over http, not https.' };
+    return { ok: false, code: 'https-blocked', error: 'Local server needs the router page over HTTP, not HTTPS.' };
   }
   var c = new AbortController();
   if (S.speedControllers) S.speedControllers.add(c);
@@ -126,7 +127,7 @@ async function serverMeasure(kind, secs) {
   return mbps;
 }
 async function probeServer() {
-  var msg = document.getElementById('tach-msg');
+  var msg = document.getElementById('speed-msg');
   function say(t, ok) { if (msg) { msg.className = ok === true ? 'msg ok' : ok === false ? 'msg err' : 'msg'; msg.textContent = t; } }
   say('Checking…');
   try {
@@ -134,18 +135,18 @@ async function probeServer() {
     if (srv && srv.down && srv.down.ok && srv.up && srv.up.ok) {
       S.speedLocal = { via: 'server' };
       speedSrvFail = 0;
-      try { localStorage.setItem(TACH_KEY, JSON.stringify(S.speedLocal)); } catch (e) {}
+      try { localStorage.setItem(SPEED_KEY, JSON.stringify(S.speedLocal)); } catch (e) {}
       say('Local server ready. It measures from the PC, bypassing browser CORS.', true);
       return;
     }
     if (srv) {
       var dOk = !!(srv.down && srv.down.ok), uOk = !!(srv.up && srv.up.ok);
-      say('Local server reached, but Cloudflare is partly blocked from the PC (download ' + (dOk ? 'OK' : 'not') + ', upload ' + (uOk ? 'OK' : 'not') + '). The speed test still runs in the browser via Cloudflare.');
+      say('Local server reached, but Cloudflare is partly blocked from the PC (download ' + (dOk ? 'OK' : 'not') + ', upload ' + (uOk ? 'OK' : 'blocked') + '). The speed test still runs in the browser via Cloudflare.');
       return;
     }
   } catch (e) {
     if (e && e.message === 'bridge-old') { say('Local server is outdated. Stop run.cmd (Ctrl+C), then double-click it again.', false); return; }
-    if (e && e.message === 'https-blocked') { say('Local server needs the router page over http, not https.', false); return; }
+    if (e && e.message === 'https-blocked') { say('Local server needs the router page over HTTP, not HTTPS.', false); return; }
     if (e && e.message && e.message !== 'bridge-down') { say(e.message, false); return; }
   }
   say('Local server not running. That is fine; the speed test runs in the browser via Cloudflare.');
@@ -257,7 +258,7 @@ async function onSpeedRun() {
       S.speedPhase = 'Measuring download via the Local server';
       speedLive(S.speedPhase + '…');
       try { res.down = await serverMeasure('down', 6); } catch (e) { res.down = null; }
-      if (S.speedGen === myGen) { if (res.down != null) { res.downSrv = 'Local server'; speedSrvFail = 0; } else { speedSrvFail++; if (speedSrvFail >= 2) { speedSrvFail = 2; S.speedLocal = null; try { localStorage.removeItem(TACH_KEY); } catch (e2) {} } } }
+      if (S.speedGen === myGen) { if (res.down != null) { res.downSrv = 'Local server'; speedSrvFail = 0; } else { speedSrvFail++; if (speedSrvFail >= 2) { speedSrvFail = 2; S.speedLocal = null; try { localStorage.removeItem(SPEED_KEY); } catch (e2) {} } } }
     }
     downs.push({ label: 'Cloudflare', urls: SPEED.cfDown, secs: 6, workers: 6, cap: SPEED.capDown });
     downs.push({ label: 'jsDelivr', urls: SPEED.jsDown, secs: 8, workers: 6, cap: SPEED.capDownAlt });
@@ -272,7 +273,7 @@ async function onSpeedRun() {
       S.speedPhase = 'Measuring upload via the Local server';
       speedLive(S.speedPhase + '…');
       try { res.up = await serverMeasure('up', 5); } catch (e) { res.up = null; }
-      if (S.speedGen === myGen) { if (res.up != null) { res.upSrv = 'Local server'; speedSrvFail = 0; } else { speedSrvFail++; if (speedSrvFail >= 2) { speedSrvFail = 2; S.speedLocal = null; try { localStorage.removeItem(TACH_KEY); } catch (e2) {} } } }
+      if (S.speedGen === myGen) { if (res.up != null) { res.upSrv = 'Local server'; speedSrvFail = 0; } else { speedSrvFail++; if (speedSrvFail >= 2) { speedSrvFail = 2; S.speedLocal = null; try { localStorage.removeItem(SPEED_KEY); } catch (e2) {} } } }
     }
     ups.push({ label: 'Cloudflare', url: SPEED.cfUp[0], secs: 5, workers: 4, cap: SPEED.capUp });
     for (var ui = 0; ui < ups.length && !S.speedStopped && S.speedGen === myGen && res.up == null; ui++) {
@@ -303,7 +304,7 @@ async function onSpeedRun() {
 function rebootPanel(root, title, desc) {
   root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">' + esc(title) + '</p><p>' + esc(desc) + '</p>' +
     '<button class="btn primary" id="rb-wait">Keep waiting</button> ' +
-    '<button class="btn" id="rb-reload">Reload console</button></div></div></div>';
+    '<button class="btn" id="rb-reload">Reload the page</button></div></div></div>';
   $('#rb-wait').addEventListener('click', function () { waitForRouter(root); });
   $('#rb-reload').addEventListener('click', function () { location.reload(); });
   var rbW = document.getElementById('rb-wait');
@@ -322,7 +323,7 @@ function waitForRouter(root) {
       if (r.ok && t.length > 200 && t.indexOf('Waiting...') < 0 && /login\.cgi|LoginTimes|MainPage|HG8245/i.test(t)) { location.reload(); return; }
     } catch (e) {} finally { clearTimeout(to); }
     if (tries >= 18) {
-      rebootPanel(root, 'Router not online yet', 'Wait a moment, then choose Reload console.');
+      rebootPanel(root, 'Router not online yet', 'Wait a moment, then choose Reload the page.');
       return;
     }
     var c2 = $('#rb-count');
@@ -362,46 +363,46 @@ function viewLoading(root, what) {
 }
 function viewFatal(root, title, desc) {
   root.innerHTML = '<div class="wrap"><div class="panel"><div class="state"><p class="t">' + esc(title) + '</p><p>' + esc(desc) + '</p>' +
-    '<button class="btn primary" id="fatal-retry">Try again</button> ' +
+    '<button class="btn primary" id="fatal-tryagain">Try again</button> ' +
     '<button class="btn" id="fatal-stock">Open Stock UI</button></div></div></div>';
-  $('#fatal-retry').addEventListener('click', function () { boot(true); });
+  $('#fatal-tryagain').addEventListener('click', function () { boot(true); });
   $('#fatal-stock').addEventListener('click', function () {
     try { sessionStorage.setItem(OFF_KEY, OFF_VAL); } catch (e) {}
     location.href = '/index.asp';
   });
 }
-function viewLogin(root, info, loginSrc) {
-  var lock = info.lockLeft && info.lockLeft !== '0' ? 'Locked for ' + info.lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.' : '';
+function viewSignin(root, info, loginSrc) {
+  var lock = info.lockLeft && info.lockLeft !== '0' ? 'Locked for ' + info.lockLeft + LOCK_MSG : '';
   var tries = parseInt(info.times, 10);
   var left = info.times && info.times !== '0' ? 'Attempts left before lockout: ' + (isNaN(tries) ? '?' : Math.max(0, 3 - tries)) + '.' : '';
   var failMsg = info.fail && info.fail !== '0' ? info.fail : '';
-  root.innerHTML = '<div class="wrap"><div class="login-box"><div class="panel"><form id="lg-form">' +
+  root.innerHTML = '<div class="wrap"><div class="login-box"><div class="panel"><form id="signin-form">' +
     '<h1>Sign in to the router</h1><p class="sub">Session expired or not signed in. Credentials are only sent to ' + esc(ROUTER_HOST) + '.</p>' +
-    (failMsg ? '<p class="sub" id="lg-fail">' + esc(failMsg) + '</p>' : '') +
-    (lock ? '<p class="sub" id="lg-lock">' + esc(lock) + '</p>' : '') +
+    (failMsg ? '<p class="msg err" id="signin-fail" role="alert">' + esc(failMsg) + '</p>' : '') +
+    (lock ? '<p class="msg err" id="signin-lock" role="alert">' + esc(lock) + '</p>' : '') +
     (left ? '<p class="sub">' + esc(left) + '</p>' : '') +
-    '<div class="field"><label for="lg-u">Sign-in account</label><input type="text" id="lg-u" value="Support" autocomplete="username"></div>' +
-    '<div class="field"><label for="lg-p">Password</label>' +
-    '<div class="pw-wrap"><input type="password" id="lg-p" autocomplete="current-password">' +
-    '<button class="btn" type="button" data-eyetarget="lg-p" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
-    '<div class="msg" role="status" id="lg-msg"></div>' +
-    '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" type="submit" id="lg-go" style="flex:1;justify-content:center">Sign in</button>' +
-    '<button class="btn" type="button" id="lg-stock">Stock UI</button></div>' +
+    '<div class="field"><label for="signin-u">Sign-in account</label><input type="text" id="signin-u" value="Support" autocomplete="username"></div>' +
+    '<div class="field"><label for="signin-p">Password</label>' +
+    '<div class="pw-wrap"><input type="password" id="signin-p" autocomplete="current-password">' +
+    '<button class="btn" type="button" data-eyetarget="signin-p" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
+    '<div class="msg" role="status" id="signin-msg"></div>' +
+    '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" type="submit" id="signin-go" style="flex:1;justify-content:center">Sign in</button>' +
+    '<button class="btn" type="button" id="signin-stock">Open Stock UI</button></div>' +
     '</form></div></div></div>';
-  $('#lg-stock').addEventListener('click', function () {
+  $('#signin-stock').addEventListener('click', function () {
     try { sessionStorage.setItem(OFF_KEY, OFF_VAL); } catch (e) {}
     location.href = '/login.asp';
   });
   var lockLeft = parseInt(info.lockLeft, 10) || 0;
   var submitting = false;
   async function go() {
-    var u = $('#lg-u').value.trim(), p = $('#lg-p').value, m = $('#lg-msg');
+    var u = $('#signin-u').value.trim(), p = $('#signin-p').value, m = $('#signin-msg');
     if (submitting) return;
-    if (lockLeft > 0) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Locked for ' + lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.'; return; }
-    if (!u || !p) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Enter a name and password.'; return; }
+    if (lockLeft > 0) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Locked for ' + lockLeft + LOCK_MSG; return; }
+    if (!u || !p) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Enter a username and password.'; return; }
     submitting = true;
-    m.className = 'msg'; m.setAttribute('role', 'status'); m.textContent = 'Contacting router…';
-    $('#lg-go').disabled = true;
+    m.className = 'msg'; m.setAttribute('role', 'status'); m.textContent = 'Contacting the router…';
+    $('#signin-go').disabled = true;
     try {
       var token = null;
       try { token = await fetchToken(); } catch (e) { token = null; }
@@ -410,21 +411,21 @@ function viewLogin(root, info, loginSrc) {
       realLogin(u, p, token);
     } catch (e) {
       m.className = 'msg err'; m.textContent = 'The router did not respond. Check the connection and try again.';
-      $('#lg-go').disabled = false;
+      $('#signin-go').disabled = false;
       submitting = false;
     }
   }
-  $('#lg-form').addEventListener('submit', function (e) { e.preventDefault(); go(); });
-  var lgEye = root.querySelector('[data-eyetarget="lg-p"]');
-  if (lgEye) bindEye(lgEye, $('#lg-p'));
+  $('#signin-form').addEventListener('submit', function (e) { e.preventDefault(); go(); });
+  var signinEye = root.querySelector('[data-eyetarget="signin-p"]');
+  if (signinEye) bindEye(signinEye, $('#signin-p'));
   if (lock) {
-    var lgGo = $('#lg-go');
-    if (lgGo) lgGo.disabled = true;
+    var signinGo = $('#signin-go');
+    if (signinGo) signinGo.disabled = true;
     lockLeft = parseInt(info.lockLeft, 10) || 0;
     var lockTimer = null;
     var lockTick = function () {
       lockLeft--;
-      var lockEl = document.getElementById('lg-lock');
+      var lockEl = document.getElementById('signin-lock');
       if (lockLeft <= 0) {
         if (lockTimer) clearInterval(lockTimer);
         apiText('login.asp').then(function (src) {
@@ -432,22 +433,22 @@ function viewLogin(root, info, loginSrc) {
           try { left2 = parseInt(parseLoginVars(src || '').lockLeft, 10) || 0; } catch (e) { left2 = 0; }
           if (left2 > 0) {
             lockLeft = left2;
-            var le2 = document.getElementById('lg-lock');
-            if (le2) le2.textContent = 'Locked for ' + lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.';
+            var le2 = document.getElementById('signin-lock');
+            if (le2) le2.textContent = 'Locked for ' + lockLeft + LOCK_MSG;
             lockTimer = setInterval(lockTick, 1000);
           } else {
-            var le3 = document.getElementById('lg-lock');
+            var le3 = document.getElementById('signin-lock');
             if (le3) le3.textContent = '';
-            if (lgGo) lgGo.disabled = false;
+            if (signinGo) signinGo.disabled = false;
           }
         }, function () {
-          var le4 = document.getElementById('lg-lock');
+          var le4 = document.getElementById('signin-lock');
           if (le4) le4.textContent = '';
-          if (lgGo) lgGo.disabled = false;
+          if (signinGo) signinGo.disabled = false;
         });
         return;
       }
-      if (lockEl) lockEl.textContent = 'Locked for ' + lockLeft + ' seconds after repeated failures. Wait for the countdown, then try again.';
+      if (lockEl) lockEl.textContent = 'Locked for ' + lockLeft + LOCK_MSG;
     };
     lockTimer = setInterval(lockTick, 1000);
   }

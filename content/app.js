@@ -281,7 +281,7 @@ async function boot(rel) {
         var info = { lockLeft: '', times: '' }, src = '';
         try { src = await apiText('login.asp'); info = parseLoginVars(src); }
         catch (x) { try { src = await apiText(''); info = parseLoginVars(src); } catch (y) {} }
-        viewLogin(root, info, src);
+        viewSignin(root, info, src);
         return;
       }
       viewFatal(root, 'Router not responding', 'Check the cable or WiFi to the router, then try again (' + readErr(e) + ').');
@@ -302,7 +302,7 @@ async function boot(rel) {
       loadDevices().then(function () { return loadWan(); }).then(function () {
         checkWanNotif();
         var snap = pollSnapshot();
-        if (snap && snap === lastPollSnap && !document.querySelector('#tab-body .msg:not(:empty)') && document.activeElement !== document.getElementById('q')) {
+        if (snap && snap === lastPollSnap && !document.querySelector('#tab-body .msg:not(:empty)') && document.activeElement !== document.getElementById('dev-search')) {
           S.updated = now();
           var u = document.querySelector('#tab-body .updated');
           if (u) u.textContent = 'updated ' + S.updated;
@@ -339,7 +339,7 @@ function onNotifToggle() {
       try { localStorage.setItem(NOTIF_KEY, '0'); } catch (e2) {}
       render();
       var m0 = document.getElementById('notif-msg');
-      if (m0) { m0.className = 'msg err'; m0.textContent = 'Notification permission was revoked. Alerts are off.'; }
+      if (m0) { m0.className = 'msg err'; m0.textContent = 'Notification permission was revoked. Alerts are off. Re-enable it in the browser site settings.'; }
       return;
     }
   } catch (e) {}
@@ -380,7 +380,7 @@ function paletteRender(q) {
   if (!list) return;
   list.innerHTML = paletteFiltered.length ? paletteFiltered.map(function (it, i) {
     return '<div class="pal-item' + (i === paletteSel ? ' sel' : '') + '" role="option" id="pal-opt-' + i + '" aria-selected="' + (i === paletteSel) + '" tabindex="-1" data-pi="' + i + '">' + esc(it.label) + '</div>';
-  }).join('') : '<div class="pal-empty">Nothing matches</div>';
+  }).join('') : '<div class="pal-empty">Nothing matches. Try another keyword.</div>';
   var sel = list.querySelector('.pal-item.sel');
   if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
   var pInp = document.getElementById('pal-input');

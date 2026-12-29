@@ -31,13 +31,13 @@ function render() {
     '<div class="s-actions">' +
     '<button class="btn" id="btn-theme" title="Theme: Dark, Light, or Follow system">' + themeLabel() + '</button><span id="theme-status" class="vh" role="status"></span>' +
     '<button class="btn" id="btn-palette" title="Find page (Ctrl+K)" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="Control+k">' + ICONS.search + ' Find page</button>' +
-    '<button class="btn" id="btn-refresh">' + ICONS.refresh + ' Reload data</button>' +
+    '<button class="btn" id="btn-reload">' + ICONS.refresh + ' Reload data</button>' +
     '<button class="btn danger" id="btn-reboot">' + ICONS.power + ' Reboot</button>' +
     '<button class="btn" id="btn-stock">' + ICONS.revert + ' Open Stock UI</button>' +
     '<button class="btn" id="btn-logout">' + ICONS.out + ' Log out</button></div>' +
     '</aside><main class="main"><div class="wrap">' +
     '<div id="tab-body" role="tabpanel" aria-labelledby="tab-' + S.tab + '" tabindex="-1">' + bodyHtml + '</div>' +
-    '<div class="foot"><span>Router data stays local. Public IP lookup via ipapi.co with ipify (api.ipify.org) fallback.</span><span>Saving WiFi makes the radio reconnect briefly.</span><span>Console v' + CONSOLE_VER + ' (reference firmware V5R019C00S105)</span></div>' +
+    '<footer class="foot"><span>Router data stays local. Public IP lookup via ipapi.co with ipify (api.ipify.org) fallback.</span><span>Saving WiFi makes the radio reconnect briefly.</span><span>Console v' + CONSOLE_VER + ' (reference firmware V5R019C00S105)</span><span>By Rizki Fadhilah (rizukidesz) · MIT</span></footer>' +
     '</div></main></div>';
   bindShell(root);
   bindTab(root);
@@ -72,7 +72,7 @@ function bindShell(root) {
       }
     });
   });
-  $('#btn-refresh', root).addEventListener('click', function () { loadAll(true); });
+  $('#btn-reload', root).addEventListener('click', function () { loadAll(true); });
   $('#btn-reboot', root).addEventListener('click', onReboot);
   $('#btn-stock', root).addEventListener('click', function () {
     try { sessionStorage.setItem(OFF_KEY, OFF_VAL); } catch (e) {}
@@ -153,24 +153,24 @@ function bindTab(root) {
       switchSub(p[0], p[1]);
     });
   });
-  Array.prototype.forEach.call(root.querySelectorAll('[data-wap]'), function (b) {
-    b.addEventListener('click', function () { onWapRun(WAP_QUICK[parseInt(b.getAttribute('data-wap'), 10)][1]); });
+  Array.prototype.forEach.call(root.querySelectorAll('[data-cli]'), function (b) {
+    b.addEventListener('click', function () { onCliRun(CLI_QUICK[parseInt(b.getAttribute('data-cli'), 10)][1]); });
   });
-  var wapPw = $('#wap-pw', root);
-  if (wapPw) wapPw.addEventListener('input', function (e) { S.telnetPw = e.target.value; });
-  on('wap-run', 'click', function () {
-    var el = document.getElementById('wap-cmd');
+  var cliPw = $('#cli-pw', root);
+  if (cliPw) cliPw.addEventListener('input', function (e) { S.telnetPw = e.target.value; });
+  on('cli-run', 'click', function () {
+    var el = document.getElementById('cli-cmd');
     var cmd = el ? el.value.trim().replace(/\s+/g, ' ') : '';
-    if (!/^display [A-Za-z0-9 _-]{1,60}$/.test(cmd)) { var m = document.getElementById('wap-msg'); if (m) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Only display … commands are allowed.'; } return; }
-    onWapRun(cmd);
+    if (!/^display [A-Za-z0-9 _-]{1,60}$/.test(cmd)) { var m = document.getElementById('cli-msg'); if (m) { m.className = 'msg err'; m.setAttribute('role', 'alert'); m.textContent = 'Only display … commands are allowed.'; } return; }
+    onCliRun(cmd);
   });
-  on('wap-copy', 'click', function () {
-    var out = document.getElementById('wap-out');
-    if (out) copyText(out.textContent, document.getElementById('wap-msg'), 'Output copied.');
+  on('cli-copy', 'click', function () {
+    var out = document.getElementById('cli-out');
+    if (out) copyText(out.textContent, document.getElementById('cli-msg'), 'Output copied.');
   });
-  on('sig-load', 'click', onSigLoad);
+  on('signal-load', 'click', onSignalLoad);
   on('pubip-check', 'click', function () { if (!S.pubipBusy) { S.pubip = null; loadPubIp(); } });
-  var q = $('#q', root);
+  var q = $('#dev-search', root);
   if (q) q.addEventListener('input', debounce(function (e) {
     S.qRaw = e.target.value;
     S.q = e.target.value.trim().toLowerCase();
@@ -254,20 +254,20 @@ function bindTab(root) {
   on('acc-pw-save', 'click', onAccPwSave);
   on('loid-eye', 'click', onLoidToggle);
   on('speed-run', 'click', onSpeedRun);
-  on('tach-probe', 'click', probeServer);
+  on('speed-probe', 'click', probeServer);
   on('debug-dl', 'click', onDebugLog);
   on('debug-view', 'click', onDebugView);
   on('log-analyze', 'click', onLogAnalyze);
-  on('dbg-q', 'input', dbgRender);
+  on('log-filter', 'input', dbgRender);
   Array.prototype.forEach.call(root.querySelectorAll('[data-dbgf]'), function (b) {
     b.addEventListener('click', function () {
-      var q = document.getElementById('dbg-q');
+      var q = document.getElementById('log-filter');
       if (q) { q.value = b.getAttribute('data-dbgf'); dbgRender(); }
     });
   });
   on('lab-run', 'click', onLabRun);
   on('lab-copy', 'click', onLabCopy);
-  on('nh-copy', 'click', onNhCopy);
+  on('isp-report-copy', 'click', onNhCopy);
   on('diag-report', 'click', onDiagReport);
   on('notif-toggle', 'click', onNotifToggle);
   on('snap-dl', 'click', onSnapDl);
@@ -301,13 +301,13 @@ function bindTab(root) {
   Array.prototype.forEach.call(root.querySelectorAll('[data-prof-del]'), function (b) {
     b.addEventListener('click', function () { onProfileDel(parseInt(b.getAttribute('data-prof-del'), 10)); });
   });
-  var staQ = $('#sta-q', root);
+  var staQ = $('#sta-scan', root);
   if (staQ) staQ.addEventListener('click', onStaQuery);
-  var napQ = $('#nap-q', root);
+  var napQ = $('#nap-scan', root);
   if (napQ) napQ.addEventListener('click', onNapQuery);
   var staLog = $('#sta-log', root);
   if (staLog) staLog.addEventListener('click', onStaLog);
-  var topoQ = $('#topo-q', root);
+  var topoQ = $('#topo-scan', root);
   if (topoQ) topoQ.addEventListener('click', onTopoQuery);
   var voipR = $('#voip-restart', root);
   if (voipR) voipR.addEventListener('click', onVoipRestart);
@@ -462,8 +462,8 @@ async function loadTab(name) {
   var live = function () { return document.getElementById('tab-body'); };
   if (offlineNow()) {
     var ob = live();
-    if (ob) ob.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>No network connection on this PC.</p><button class="btn primary" id="tab-retry">Try again</button></div></div>';
-    var or = document.getElementById('tab-retry');
+    if (ob) ob.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>No network connection on this PC.</p><button class="btn primary" id="tab-tryagain">Try again</button></div></div>';
+    var or = document.getElementById('tab-tryagain');
     if (or) or.addEventListener('click', function () { loadTab(name); });
     return;
   }
@@ -490,8 +490,8 @@ async function loadTab(name) {
     if (e && e.expired) return boot(true);
     if (S.tabGen !== myGen || S.tab !== name) return;
     var b = live();
-    if (b) b.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>The router did not respond (' + esc(readErr(e)) + ').</p><button class="btn primary" id="tab-retry">Try again</button></div></div>';
-    var r = document.getElementById('tab-retry');
+    if (b) b.innerHTML = '<div class="panel"><div class="state"><p class="t">Load failed</p><p>The router did not respond (' + esc(readErr(e)) + ').</p><button class="btn primary" id="tab-tryagain">Try again</button></div></div>';
+    var r = document.getElementById('tab-tryagain');
     if (r) r.addEventListener('click', function () { loadTab(name); });
   }
 }

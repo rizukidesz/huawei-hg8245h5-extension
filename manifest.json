@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
   "name": "HG8245H5 Console",
-  "version": "0.2.0",
-  "description": "Modern dashboard for the Huawei HG8245H5 router: overview, WiFi, diagnostics plus speed test, advanced, network, system, super-admin, help. Data straight from the router, no cloud account.",
+  "version": "0.3.0",
+  "description": "Modern dashboard for the Huawei HG8245H5 router: Overview, WiFi, Diagnostics (plus Speed test), Advanced, Network, System, Super-admin, Help. Data straight from the router, no cloud account.",
+  "author": "Rizki Fadhilah (rizukidesz)",
+  "homepage_url": "https://github.com/rizukidesz/huawei-hg8245h5-extension",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/icon16.png",

@@ -2,14 +2,14 @@
 // Part 6 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function tabOverview() {
-  return (S.role && S.role.type !== '0' ? '<div class="warnbox">Signed in as ' + esc(S.role.user) + ' (limited). Some sections need a Support login: ' + ADMIN_GATED.join(', ') + '.</div>' : '') + stripHtml() +
-    '<h2 class="sec"><span class="n">01</span>' + ICONS.wifi + ' Devices (' + S.devices.length + ')</h2>' +
+  return (S.role && S.role.type !== '0' ? '<div class="warnbox">Signed in as ' + esc(S.role.user) + ' (limited). Some sections need a Support sign-in: ' + ADMIN_GATED.join(', ') + '.</div>' : '') + stripHtml() +
+    '<h2 class="sec"><span class="n">01</span> Devices (' + S.devices.length + ')</h2>' +
     '<div class="panel"><div class="toolbar" role="group" aria-label="Device filter">' +
     ['all|All', 'wifi|WiFi', 'lan|Wired'].map(function (f) {
       var v = f.split('|');
       return '<button class="chip" data-filter="' + v[0] + '" aria-pressed="' + (S.filter === v[0]) + '">' + v[1] + '</button>';
     }).join('') +
-    '<input class="search" id="q" type="text" placeholder="Find name, IP, MAC" value="' + esc(S.qRaw || S.q) + '" aria-label="Find name, IP, or MAC"></div>' +
+    '<input class="search" id="dev-search" type="text" placeholder="Find name, IP, MAC" value="' + esc(S.qRaw || S.q) + '" aria-label="Find name, IP, or MAC"></div>' +
     '<div id="dev-list">' + deviceRowsHtml() + '</div><div class="msg" role="status" id="label-msg"></div></div>' + availSectionHtml();
 }
 var QR_EXP = new Array(512), QR_LOG = new Array(256);
@@ -175,7 +175,7 @@ function tabWifi() {
   }).join('');
   out += '<h2 class="sec"><span class="n">st</span> Packet stats</h2><div class="panel">' +
     (statRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="WiFi traffic"><thead><tr><th>SSID</th><th>RX</th><th>RX err/drop</th><th>TX</th><th>TX err/drop</th></tr></thead><tbody>' + statRows + '</tbody></table></div>'
-      : '<div class="state"><p class="t">Not read</p><p>Packet stats were not returned.</p></div>') + '</div>';
+      : '<div class="state"><p class="t">Not read</p><p>Packet stats were not returned. Choose Reload data to try again.</p></div>') + '</div>';
   var staRows = S.sta.map(function (d) {
     return '<tr><td data-h="MAC" class="mono">' + esc(d.mac) + '</td>' +
       '<td data-h="Duration">' + fmtDur(Math.floor(d.uptime / 60)) + '</td>' +
@@ -184,7 +184,7 @@ function tabWifi() {
       '<td data-h="Quality">' + esc(d.quality || '-') + '</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">sta</span> WiFi devices (STA)' + (S.staAt ? ' <span class="updated">scanned ' + esc(S.staAt) + '</span>' : '') + '</h2><div class="panel">' +
-    '<div class="toolbar"><button class="btn" id="sta-q">Scan WiFi devices</button></div><div class="msg" role="status" id="sta-msg"></div>' +
+    '<div class="toolbar"><button class="btn" id="sta-scan">Scan WiFi devices</button></div><div class="msg" role="status" id="sta-msg"></div>' +
     (staRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="WiFi devices"><thead><tr><th>MAC</th><th>Duration</th><th>Rate</th><th>Signal</th><th>Quality</th></tr></thead><tbody>' + staRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not scanned yet</p><p>Choose Scan WiFi devices to refresh this list.</p></div>') + '</div>';
   var napRows = S.nap.map(function (d) {
@@ -198,7 +198,7 @@ function tabWifi() {
   }).join('');
   out += '<h2 class="sec"><span class="n">nap</span> Nearby APs' + (S.napAt ? ' <span class="updated">scanned ' + esc(S.napAt) + '</span>' : '') + '</h2><div class="panel">' +
     '<div class="warnbox">Scanning nearby APs can briefly drop all STA connections.</div>' +
-    '<div class="toolbar"><button class="btn" id="nap-q">Scan nearby APs</button><button class="btn" id="sta-log">Download STA log</button></div><div class="msg" role="status" id="nap-msg"></div>' +
+    '<div class="toolbar"><button class="btn" id="nap-scan">Scan nearby APs</button><button class="btn" id="sta-log">Download STA log</button></div><div class="msg" role="status" id="nap-msg"></div>' +
     (napRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Nearby APs"><thead><tr><th>SSID</th><th>MAC</th><th>Channel</th><th>Signal</th><th>Auth</th><th>Mode</th><th>Max</th></tr></thead><tbody>' + napRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not scanned yet</p><p>Choose Scan nearby APs to refresh this list.</p></div>') + '</div>';
   return out;
@@ -217,7 +217,7 @@ function diagChecks() {
     else out.push(['bad', 'Optical RX', rx + ' dBm, too weak. Contact your ISP.']);
   } else out.push(['warn', 'Optical RX', 'Optics data not read.']);
   var online = S.devices.filter(function (d) { return d.online; }).length;
-  out.push(online ? ['ok', 'Devices online', online + ' devices connected.'] : ['warn', 'Devices online', 'No device detected.']);
+  out.push(online ? ['ok', 'Devices online', (online === 1 ? '1 device connected.' : online + ' devices connected.')] : ['warn', 'Devices online', 'No device detected.']);
   if (S.sys && S.sys.cpu != null) {
     out.push(S.sys.cpu < 90 ? ['ok', 'Router CPU', S.sys.cpu + '%.'] : ['warn', 'Router CPU', S.sys.cpu + '%, high.']);
   }
@@ -240,24 +240,24 @@ function tabDiagnostics() {
     self = '<h2 class="sec"><span class="n">b</span> Device self-test</h2>' +
       emptyState('Self-test not read', 'This firmware returns no self-test result. No action needed.');
   }
-  return '<h2 class="sec"><span class="n">a</span>' + ICONS.pulse + ' Connection diagnostics</h2>' +
+  return '<h2 class="sec"><span class="n">a</span> Connection diagnostics</h2>' +
     '<div class="panel">' + checks + '<div class="toolbar" style="margin-top:12px"><button class="btn" id="notif-toggle">' + (notifOn() ? 'Turn off outage alerts' : 'Turn on outage alerts') + '</button></div><p class="dim" style="font-size:12px;margin:4px 0 0">Notify via the browser when the internet drops or the optical signal weakens, while the tab is open.</p><div class="msg" role="status" id="notif-msg"></div></div>' +
     (hasBad
-      ? '<div class="panel"><div class="state" style="text-align:left"><p class="t">Need a technician?</p><p>Include the WAN status and optical RX from the System tab when you report to your ISP. Use Report for ISP in Help > About.</p></div></div>'
+      ? '<div class="panel"><div class="state left"><p class="t">Need a technician?</p><p>Include the WAN status and optical RX from the System tab when you report to your ISP. Use Report for ISP in Help > About.</p></div></div>'
       : '') + self +
     '<h2 class="sec"><span class="n">c</span> Speed test</h2><div class="panel"><div id="srv-ver-note">' + srvVerNoteHtml() + '</div>' +
-    '<div class="toolbar"><button class="btn primary" id="speed-run">Run speed test</button><button class="btn" id="tach-probe">Check Local server</button></div><div class="msg" role="status" id="tach-msg"></div>' +
+    '<div class="toolbar"><button class="btn primary" id="speed-run">Run speed test</button><button class="btn" id="speed-probe">Check Local server</button></div><div class="msg" role="status" id="speed-msg"></div>' +
     '<p class="dim" style="font-size:12px">Measurement server: Cloudflare (speed.cloudflare.com) with jsDelivr fallback. When the Local server runs, the test measures from the PC instead.</p>' +
     '<div class="gauge" role="progressbar" aria-label="Download speed" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><svg viewBox="0 0 200 120" width="220" height="132" aria-hidden="true"><path d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--gaugetrack)" stroke-width="12" stroke-linecap="round"/><path id="gauge-arc" d="M20 105 A80 80 0 0 1 180 105" fill="none" stroke="var(--acc)" stroke-width="12" stroke-linecap="round" stroke-dasharray="251.2" stroke-dashoffset="251.2"/></svg><div class="gauge-num"><span id="gauge-val">0.0</span><small>Mbps</small></div></div>' +
     '<div class="msg" role="status" id="speed-live"></div><div id="speed-res">' + speedResHtml() + '</div><div id="speed-hist">' + histHtml() + '</div></div>' +
     '<h2 class="sec"><span class="n">d</span> Diagnostic log</h2><div class="panel">' +
     '<div class="toolbar"><button class="btn" id="debug-view">Load log</button><button class="btn" id="log-analyze">Analyze log</button><button class="btn" id="debug-dl">Download debug log</button>' +
-    '<input class="search" id="dbg-q" type="text" placeholder="Filter log" aria-label="Filter log"></div>' +
+    '<input class="search" id="log-filter" type="text" placeholder="Filter log" aria-label="Filter log"></div>' +
     '<div class="toolbar">' + ['Error', 'Down', 'PPP', 'DHCP', 'PLOAM'].map(function (k) { return '<button class="chip" data-dbgf="' + k + '">' + k + '</button>'; }).join('') + '</div><div class="msg" role="status" id="debug-msg"></div>' +
-    '<pre id="dbg-pre" class="mono" style="display:none;white-space:pre-wrap;max-height:320px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px"></pre><div id="log-analysis"></div>' +
+    '<pre id="log-view" class="term" style="display:none;max-height:320px"></pre><div id="log-analysis"></div>' +
     '<p class="dim" style="font-size:13px">User and firewall logs are in the Lab endpoint scan.</p></div>' +
     '<h2 class="sec"><span class="n">e</span> Stock One-Click</h2>' +
-    '<div class="panel"><div class="state"><p class="t">Stock One-Click Diagnosis</p>' +
+    '<div class="panel"><div class="state"><p class="t">Stock One-Click</p>' +
     '<p>The Stock diagnostics button (it interrupts traffic while running) is only in the Stock UI.</p>' +
     stockLink('index.asp', 'Open Stock One-Click Diagnosis') + '</div></div>';
 }
@@ -270,7 +270,7 @@ function tabAdvanced() {
   var macMode = S.mac.whitelist
     ? '<div class="warnbox">Whitelist mode: only listed MACs may connect. Delete an entry and that device loses access.</div>'
     : '<p class="dim" style="font-size:13px;margin:0 0 8px">Blacklist mode: listed MACs are blocked. Deleting an entry unblocks it.</p>';
-  var macHtml = '<h2 class="sec"><span class="n">a</span>' + ICONS.lock + ' MAC filter (' + S.mac.list.length + ')</h2>' +
+  var macHtml = '<h2 class="sec"><span class="n">a</span> MAC filter (' + S.mac.list.length + ')</h2>' +
     '<div class="panel">' + macMode +
     (macRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="MAC filter"><thead><tr><th>MAC</th><th>Name</th><th>Actions</th></tr></thead><tbody>' + macRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Empty list</p><p>No MAC filter entries.</p></div>') +
@@ -297,11 +297,11 @@ function tabAdvanced() {
     '<h2 class="sec"><span class="n">c</span> Active leases (' + S.dhcpLeases.length + ')</h2>' +
     '<div class="panel">' + (leaseRows
       ? '<div style="overflow-x:auto"><table class="grid" aria-label="DHCP leases"><thead><tr><th>Name</th><th>IP</th><th>MAC</th><th>Lease</th></tr></thead><tbody>' + leaseRows + '</tbody></table></div>'
-      : '<div class="state"><p class="t">Not read</p><p>The router did not return the lease list.</p></div>') + '</div>';
+      : '<div class="state"><p class="t">Not read</p><p>The router did not return the lease list. Choose Reload data to try again.</p></div>') + '</div>';
   var dmzCur = S.dmz.length ? S.dmz[0] : null;
   var dmzHtml = '<h2 class="sec"><span class="n">d</span> DMZ</h2><div class="panel">' +
     kvHtml([['Status', dmzCur ? (dmzCur.enabled ? 'On' : 'Off') : '-'], ['Host', dmzCur ? (dmzCur.ip || '-') : '-']]) +
-    '<div class="warnbox">DMZ opens every port to one host. For special needs only.</div>' +
+    '<div class="warnbox">DMZ opens every port to one host. Only for special cases.</div>' +
     '<div class="formline"><div class="field"><label for="dmz-ip">DMZ host IP</label><input type="text" id="dmz-ip" value="' + esc(dmzCur ? dmzCur.ip : '') + '" placeholder="192.168.100.10"></div>' +
     '<button class="btn primary" id="dmz-set">Save DMZ</button>' +
     (dmzCur && dmzCur.enabled ? '<button class="btn danger" id="dmz-off">Turn off DMZ</button>' : '') +
@@ -313,7 +313,7 @@ function tabAdvanced() {
   if (S.alg.length) infoRows.push(['Active ALG', S.alg.filter(function (a) { return a.on; }).map(function (a) { return a.name; }).join(', ') || '-']);
   if (S.tr069) { infoRows.push(['TR-069', S.tr069.enabled === '1' ? 'On' : 'Off']); infoRows.push(['ACS', S.tr069.url || '-']); }
   var infoHtml = '<h2 class="sec"><span class="n">e</span> Advanced info</h2><div class="panel">' +
-    (infoRows.length ? kvHtml(infoRows) : '<div class="state"><p class="t">Not read</p><p>The advanced-info page was not returned.</p></div>') + '</div>';
+    (infoRows.length ? kvHtml(infoRows) : '<div class="state"><p class="t">Not read</p><p>The advanced-info page was not returned. Choose Reload data to try again.</p></div>') + '</div>';
   var fastHtml = '<h2 class="sec"><span class="n">f</span> Fast Setting</h2><div class="panel"><div class="state">' +
     '<p class="t">Service provisioning wizard</p><p>Choosing OLT/EMS/ACS/ONT-page mode changes how services are provisioned. Run it only if you know which mode you need.</p>' +
     stockLink(GUIDE_PAGE, 'Open Stock wizard') + '</div></div>';
@@ -344,7 +344,7 @@ function tabNetwork() {
   var profiles = loadProfiles();
   out += '<h2 class="sec"><span class="n">a</span> DNS and Adblock</h2><div class="panel">' +
     kvHtml([['DNS 1', d ? (d.dns1 || '-') : '-'], ['DNS 2', d ? (d.dns2 || '-') : '-'],
-      ['ISP default', orig ? orig[0] + (orig[1] ? ', ' + orig[1] : '') : 'recording…']]) +
+      ['ISP default', orig ? orig[0] + (orig[1] ? ', ' + orig[1] : '') : 'Recording…']]) +
     '<div class="toolbar" role="group" aria-label="Preset DNS">' +
     DNS_PRESETS.map(function (p, i) {
       return '<button class="chip" data-dnspreset="' + i + '">' + esc(p[0]) + '</button>';
@@ -417,8 +417,8 @@ function tabNetwork() {
       '<div class="field"><label for="wa-' + band + '-regdom">Country</label><input type="text" id="wa-' + band + '-regdom" value="' + esc(a.regdom) + '"></div>' +
       '<button class="btn primary" data-wa-save="' + band + '">Save ' + band + '</button></div><div class="msg" role="status" id="wa-msg-' + band + '"></div></div>';
   }).join('');
-  out += '<h2 class="sec"><span class="n">f</span> WLAN advanced</h2>' +
-    (advHtml ? '<div class="wifi-grid">' + advHtml + '</div>' : emptyState('Advanced data not read', 'The WLAN advanced page was not returned. Choose Reload data to try again.'));
+  out += '<h2 class="sec"><span class="n">f</span> WiFi advanced</h2>' +
+    (advHtml ? '<div class="wifi-grid">' + advHtml + '</div>' : emptyState('Advanced data not read', 'The WiFi advanced page was not returned. Choose Reload data to try again.'));
   var pc = S.parental;
   var pcRows = pc.rules.map(function (e) {
     var t = pc.templates.filter(function (x) { return x.id === e.tpl || x.domain === e.tpl; })[0];
@@ -463,10 +463,10 @@ function tabNetwork() {
     kvHtml([['Status', up ? ((up.main || up.slv) ? 'On' : 'Off') : '-'], ['Active mappings', up ? String(up.maps) : '-']]) +
     '<div class="toolbar"><button class="btn" id="upnp-toggle">' + (up && (up.main || up.slv) ? 'Turn off UPnP' : 'Turn on UPnP') + '</button></div><div class="msg" role="status" id="upnp-msg"></div></div>';
   var oa = S.ontAuth;
-  out += '<h2 class="sec"><span class="n">j</span> ONT auth (read-only)</h2><div class="panel">' +
+  out += '<h2 class="sec"><span class="n">j</span> ONT Auth (read-only)</h2><div class="panel">' +
     (oa ? kvHtml([['Mode', oa.mode === '1' ? 'HW key' : (oa.mode === '0' ? 'LOID' : oa.mode)], ['LOID', oa.loid ? oa.loid.slice(0, 2) + '•••' : '-']]) +
       '<p class="dim" style="font-size:13px">A wrong value kills the internet entirely. This value is read-only here.</p><div class="toolbar"><button class="btn small" id="loid-eye" aria-pressed="false">Show LOID</button></div><div class="msg" role="status" id="loid-msg"></div>'
-      : '<div class="state"><p class="t">Not read</p><p>The auth page was not returned.</p></div>') + '</div>';
+      : '<div class="state"><p class="t">Not read</p><p>The auth page was not returned. Choose Reload data to try again.</p></div>') + '</div>';
   var profRows = profiles.map(function (p, i) {
     var dt = new Date(p.at);
     return '<tr><td data-h="Name">' + esc(p.name) + '</td>' +
@@ -474,7 +474,7 @@ function tabNetwork() {
       '<td data-h="Action"><button class="btn small primary" data-prof-apply="' + i + '">Apply</button> <button class="btn small danger" data-prof-del="' + i + '">Delete</button></td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">k</span> Backup profiles</h2><div class="panel">' +
-    '<p class="dim" style="font-size:13px;margin:0 0 8px">Profiles include DNS, DHCP, firewall, UPnP, WLAN advanced.</p>' +
+    '<p class="dim" style="font-size:13px;margin:0 0 8px">Profiles include DNS, DHCP, firewall, UPnP, WiFi advanced.</p>' +
     (profRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Backup profiles"><thead><tr><th>Name</th><th>Date</th><th>Actions</th></tr></thead><tbody>' + profRows + '</tbody></table></div>' : '') +
     '<div class="formline"><div class="field"><label for="profile-name">Profile name</label><input type="text" id="profile-name" placeholder="before-tinkering"></div>' +
     '<button class="btn primary" id="prof-save">Save current state</button>' +
@@ -487,7 +487,7 @@ function tabNetwork() {
       '<div class="toolbar"><button class="btn" id="acl-lan">' + (ac.telnetLan ? 'Turn off Telnet LAN' : 'Turn on Telnet LAN') + '</button>' +
       '<button class="btn" id="acl-wifi">' + (ac.telnetWifi ? 'Turn off Telnet WiFi' : 'Turn on Telnet WiFi') + '</button></div><div class="msg" role="status" id="acl-msg"></div>' +
       '<p class="dim" style="font-size:12px">HTTP WiFi is read-only (turning it off locks phones out of the router).</p>'
-      : '<div class="state"><p class="t">Not read</p><p>The access page was not returned (needs Support?).</p></div>') + '</div>';
+      : '<div class="state"><p class="t">Not read</p><p>The access page was not returned (signing in as Support may be required). Choose Reload data to try again.</p></div>') + '</div>';
   return out;
 }
 function tabSystem() {
@@ -500,7 +500,7 @@ function tabSystem() {
     ['CPU', S.sys.cpu == null ? '-' : S.sys.cpu + ' %'],
     ['Memory', S.sys.mem == null ? '-' : S.sys.mem + ' %']
   ]) + cpuMemHtml() + '</div>' : emptyState('Device data not read', 'The info page was not returned. Choose Reload data to try again.');
-  out += '<h2 class="sec"><span class="n">2</span> WAN (' + S.wan.length + ' connections)</h2>';
+  out += '<h2 class="sec"><span class="n">2</span> WAN (' + S.wan.length + ' connection' + (S.wan.length === 1 ? '' : 's') + ')</h2>';
   out += S.wan.length ? S.wan.map(wanCard).join('') : emptyState('WAN data not read', 'The connection list was not returned. Choose Reload data to try again.');
   var o = S.optic;
   out += '<h2 class="sec"><span class="n">3</span> Optics</h2>';
@@ -535,7 +535,7 @@ function tabSystem() {
       '<td data-h="Error">' + esc(errId || '-') + '</td>' +
       (hasReg ? '<td data-h="RegTime" class="mono">' + esc(v.regtime || '-') + '</td>' : '') + '</tr>';
   }).join('');
-  out += '<h2 class="sec"><span class="n">5</span>' + ICONS.phone + ' VoIP (' + S.voip.length + ' line' + (S.voip.length === 1 ? '' : 's') + ')</h2><div class="panel">' +
+  out += '<h2 class="sec"><span class="n">5</span> VoIP (' + S.voip.length + ' line' + (S.voip.length === 1 ? '' : 's') + ')</h2><div class="panel">' +
     '<div class="toolbar"><button class="btn danger" id="voip-restart">Restart VoIP</button></div><div class="msg" role="status" id="voip-msg"></div>' +
     (voipRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="VoIP lines"><thead><tr><th>No</th><th>URI</th><th>User</th><th>POTS</th><th>Status</th><th>Call</th><th>Error</th>' + (hasReg ? '<th>RegTime</th>' : '') + '</tr></thead><tbody>' + voipRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">Not read</p><p>The router did not return VoIP data. Choose Reload data to try again.</p></div>') + '</div>';
@@ -549,7 +549,7 @@ function tabSystem() {
   }).join('');
   out += '<h2 class="sec"><span class="n">6</span> Ethernet ports</h2><div class="panel">' +
     (ethRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Ethernet ports"><thead><tr><th>Port</th><th>Mode</th><th>Link</th><th>Speed</th><th>RX</th><th>TX</th></tr></thead><tbody>' + ethRows + '</tbody></table></div>'
-      : '<div class="state"><p class="t">Not read</p><p>Port data was not returned.</p></div>') + '</div>';
+      : '<div class="state"><p class="t">Not read</p><p>Port data was not returned. Choose Reload data to try again.</p></div>') + '</div>';
   var hn = S.homenet;
   var hnHas = hn && (hn.aps.length || hn.ssids.length || hn.plc.length);
   var apRows = hn ? hn.aps.map(function (a) {
@@ -569,11 +569,11 @@ function tabSystem() {
       '<td data-h="RX" class="mono">' + esc(t.rx || '-') + '</td></tr>';
   }).join('');
   out += '<h2 class="sec"><span class="n">7</span> HomeNet</h2><div class="panel">' +
-    kvHtml([['Repeater mode', S.repeater ? (S.repeater.on === true ? 'On' + (S.repeater.ssid ? ' (' + S.repeater.ssid + ')' : '') : (S.repeater.on === false ? 'Off' : 'unknown')) : 'not read']]) +
-    '<div class="toolbar"><button class="btn" id="topo-q">Load topology</button></div><div class="msg" role="status" id="topo-msg"></div>' +
+    kvHtml([['Repeater mode', S.repeater ? (S.repeater.on === true ? 'On' + (S.repeater.ssid ? ' (' + S.repeater.ssid + ')' : '') : (S.repeater.on === false ? 'Off' : 'Unknown')) : 'Not read']]) +
+    '<div class="toolbar"><button class="btn" id="topo-scan">Load topology</button></div><div class="msg" role="status" id="topo-msg"></div>' +
     (hnHas ? '<div style="overflow-x:auto"><table class="grid" aria-label="Mesh APs"><thead><tr><th>Type</th><th>SN</th><th>FW</th><th>Uptime</th><th>Channel</th><th>Online</th></tr></thead><tbody>' + apRows + '</tbody></table></div>'
       : '<div class="state"><p class="t">No external AP</p><p>Only the main ONT on this network.</p></div>') +
-    (topoRows ? '<h3 style="font-size:14px;margin:14px 0 6px">Topology</h3><div style="overflow-x:auto"><table class="grid" aria-label="Topology"><thead><tr><th>Type</th><th>MAC</th><th>Level</th><th>Speed</th><th>TX</th><th>RX</th></tr></thead><tbody>' + topoRows + '</tbody></table></div>' : '') + '</div>';
+    (topoRows ? '<h3 class="h-sub">Topology</h3><div style="overflow-x:auto"><table class="grid" aria-label="Topology"><thead><tr><th>Type</th><th>MAC</th><th>Level</th><th>Speed</th><th>TX</th><th>RX</th></tr></thead><tbody>' + topoRows + '</tbody></table></div>' : '') + '</div>';
   var t = S.sntp;
   out += '<h2 class="sec"><span class="n">8</span> Time (SNTP)</h2>';
   out += t ? '<div class="panel">' + kvHtml([
@@ -612,8 +612,8 @@ function tabSystem() {
   }).join('');
   out += '<h2 class="sec"><span class="n">10</span> Accounts (' + S.users.length + ')</h2><div class="panel">' +
     (userRows ? '<div style="overflow-x:auto"><table class="grid" aria-label="Accounts"><thead><tr><th>Name</th><th>Flag</th></tr></thead><tbody>' + userRows + '</tbody></table></div>'
-      : '<div class="state"><p class="t">Not read</p><p>The account list was not returned.</p></div>') +
-    '<h3 style="font-size:14px;margin:16px 0 6px">Prepare account password' + (S.role ? ' ' + esc(S.role.user) : '') + '</h3>' +
+      : '<div class="state"><p class="t">Not read</p><p>The account list was not returned. Choose Reload data to try again.</p></div>') +
+    '<h3 class="h-sub">Prepare account password' + (S.role ? ' ' + esc(S.role.user) : '') + '</h3>' +
     '<div class="warnbox">The console validates the new password and copies it. Direct submission is disabled on purpose: how this firmware encodes the password (possibly base64 like login) and the account node are unverified, and a wrong value can lock the router until a factory reset. Finish it in the Stock UI below, the path known to be safe.</div>' +
     '<div class="formline"><div class="field"><label for="acc-old">Old password</label><div class="pw-wrap"><input type="password" id="acc-old" autocomplete="off"><button class="btn" data-eyetarget="acc-old" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div></div>' +
     '<div class="formline"><div class="field"><label for="acc-new">New password</label><div class="pw-wrap"><input type="password" id="acc-new" autocomplete="new-password" name="hgconsole-acc-new"><button class="btn" data-eyetarget="acc-new" title="Show password" aria-label="Show password">' + ICONS.eye + '</button></div></div>' +
@@ -622,13 +622,13 @@ function tabSystem() {
     '<p class="dim" style="font-size:12px;margin-top:10px">Or via the Stock UI:</p>' +
     stockLink(USERS_PAGE, 'Open account management') + '</div>';
   var fwFound = S.fwpage ? '<p>Current version: <b class="mono">' + esc(S.sys ? S.sys.fw : '-') + '</b>. Upgrade page detected: <span class="mono">' + esc(S.fwpage.path) + '</span>' + (S.fwpage.title ? ' (' + esc(S.fwpage.title) + ')' : '') + '.</p>' : '<p>Current version: <b class="mono">' + esc(S.sys ? S.sys.fw : '-') + '</b>.</p>';
-  out += '<h2 class="sec"><span class="n">fw</span> Firmware</h2><div class="panel"><div class="state" style="text-align:left">' +
+  out += '<h2 class="sec"><span class="n">11</span> Firmware</h2><div class="panel"><div class="state left">' +
     fwFound +
     '<div class="warnbox">Upgrades run in the Stock UI (pick a version, Update, Restart). A .bin of the wrong model or version can brick it permanently.</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
     (S.fwpage ? stockLink(S.fwpage.path, 'Open Stock upgrade page') : stockLink('index.asp', 'Search in Stock UI')) +
     '</div></div></div>';
-  out += '<h2 class="sec"><span class="n">cfg</span> Config file</h2><div class="panel"><div class="state" style="text-align:left">' +
+  out += '<h2 class="sec"><span class="n">12</span> Config file</h2><div class="panel"><div class="state left">' +
     '<p>Download a copy of the config as a backup. Safe: no restart needed.</p>' +
     '<div class="warnbox">The file contains plaintext WiFi/PPPoE passwords. Store it safely, do not share it.</div>' +
     '<button class="btn primary" id="cfg-dl">Download config</button><div class="msg" role="status" id="cfg-msg"></div>' +
@@ -696,24 +696,25 @@ async function loadPubIp() {
   if (el) el.innerHTML = 'Public <b>' + esc(info.ip) + '</b>' + (info.org ? ' <span class="dim">' + esc(info.org) + '</span>' : '');
 }
 function tabHelp() {
-  var ispHtml = '<h2 class="sec"><span class="n">a</span> Report to ISP</h2><div class="panel">' +
+  var ispHtml = '<h2 class="sec"><span class="n">a</span> Report for ISP</h2><div class="panel">' +
     '<p class="dim" style="margin:0 0 8px">Collect key info from the console and send it to your ISP when something breaks.</p>' +
-    '<h3 style="font-size:14px;margin:14px 0 6px">Outage report template</h3>' +
-    '<pre class="mono" style="white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px 12px">' + esc(NH_REPORT) + '</pre>' +
-    '<div class="toolbar"><button class="btn" id="nh-copy">Copy template</button></div><div class="msg" role="status" id="nh-msg"></div>' +
+    '<h3 class="h-sub">Outage report template</h3>' +
+    '<pre class="term" style="max-height:none">' + esc(ISP_REPORT) + '</pre>' +
+    '<div class="toolbar"><button class="btn" id="isp-report-copy">Copy template</button></div><div class="msg" role="status" id="isp-report-msg"></div>' +
     '<p class="dim" style="font-size:12px;margin-top:10px">Attach the WAN status and optical RX from the System tab, plus Report for ISP in Help &gt; About.</p></div>';
-  var supHtml = '<h2 class="sec"><span class="n">b</span>' + ICONS.help + ' Support</h2><div class="panel"><div class="state" style="text-align:left">' +
+  var supHtml = '<h2 class="sec"><span class="n">b</span> Support</h2><div class="panel"><div class="state left">' +
     (S.support
       ? '<p>Support page detected: <span class="mono">' + esc(S.support.path) + '</span>' + (S.support.title ? ' (' + esc(S.support.title) + ')' : '') + '.</p>' + stockLink(S.support.path, 'Open support page')
       : '<p>Support page not found at common paths (possibly carrier-custom).</p>' + stockLink('index.asp', 'Search in Stock UI')) +
     '</div></div>';
   var attrHtml = '<h2 class="sec"><span class="n">e</span> Attribution (' + ATTRIBUTIONS.length + ')</h2><div class="panel">' +
-    '<p class="dim" style="font-size:13px;margin:0 0 8px">Protocols here were mapped from the open-source research below.</p>' +
+    '<p class="dim" style="font-size:13px;margin:0 0 8px">Rizki Fadhilah built this console from the open-source research below.</p>' +
     ATTRIBUTIONS.map(function (a) {
       return '<div class="attr"><a href="' + esc(a[1]) + '" target="_blank" rel="noopener">' + esc(a[0]) + '</a><span>' + esc(a[2]) + '</span></div>';
     }).join('') + '</div>';
   var aboutHtml = '<h2 class="sec"><span class="n">f</span> About</h2><div class="panel">' +
-    kvHtml([['Console', 'v' + CONSOLE_VER], ['Target', 'HG8245H5 V5R019C00S105 (reference firmware)'], ['Principle', 'Router data stays local. Public IP lookup via ipapi.co with ipify (api.ipify.org) fallback.']]) +
+    kvHtml([['Console', 'v' + CONSOLE_VER], ['Target', 'HG8245H5 V5R019C00S105 (reference firmware)'], ['Author', 'Rizki Fadhilah (rizukidesz)'], ['License', 'MIT'], ['Privacy', 'Router data stays local. Public IP lookup via ipapi.co with ipify (api.ipify.org) fallback.']]) +
+      '<p style="font-size:13px">Project: <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension" target="_blank" rel="noopener">rizukidesz/huawei-hg8245h5-extension</a></p>' +
     '<p class="dim" style="font-size:13px">Tip: press Ctrl+K anywhere to open Find page.</p>' +
     '<div id="rel-note"></div>' +
     '<div class="toolbar"><button class="btn primary" id="diag-report">Report for ISP</button><button class="btn" id="snap-dl">Download snapshot</button><button class="btn" id="snap-copy">Copy snapshot</button><button class="btn danger" id="reset-saved">Reset saved data</button></div><div class="msg" role="status" id="snap-msg"></div><p class="dim" style="font-size:12px">Report: a status summary for your ISP. Snapshot: raw data without passwords for debugging.</p></div>';
@@ -745,12 +746,12 @@ function subBtnsHtml(k) {
     return '<button class="sub-btn" data-sub="' + k + ':' + s[0] + '" aria-current="' + (cur === s[0]) + '">' + esc(s[1]) + '</button>';
   }).join('') + '</div>';
 }
-var ADMIN_GATED = ['Config', 'Firewall', 'Time', 'ARP', 'ONT-auth'];
+var ADMIN_GATED = ['Config file', 'Firewall', 'Time (SNTP)', 'ARP ping', 'ONT Auth'];
 function isLimited() { return !!(S.role && S.role.type === '1'); }
 function roleLabel() {
   if (!S.role) return 'Unknown';
   if (S.role.type === '0') return S.role.user + ' · Super-admin';
-  if (S.role.type === '1') return S.role.user + ' · Normal';
+  if (S.role.type === '1') return S.role.user + ' · Limited';
   return S.role.user;
 }
 async function loadRole() {
@@ -833,17 +834,17 @@ async function checkRelease() {
     var j = await res.json();
     var tag = j && typeof j.tag_name === 'string' ? j.tag_name.replace(/^v/, '') : '';
     if (tag && isNewerVer(tag, CONSOLE_VER)) {
-      relCache = '<div class="msg ok" role="status">Console v' + esc(tag) + ' is available. Download it from the project Releases page.</div>';
+      relCache = '<div class="msg ok" role="status">Console v' + esc(tag) + ' is available. <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension/releases/tag/v' + esc(tag) + '" target="_blank" rel="noopener">Download it from the project Releases page.</a></div>';
       box.innerHTML = relCache;
     } else {
       relCache = '';
     }
   } catch (e) {}
 }
-var WAP_QUICK = [['Version', 'display version'], ['System', 'display sysinfo'], ['CPU', 'display cpu info'], ['Memory', 'display memory info'], ['Optics', 'display optic'], ['WiFi clients', 'display wifi associate'], ['Signal', 'display wlan stainfo'], ['Neighbors', 'display wifi neighbor'], ['SN', 'display sn'], ['Device info', 'display deviceInfo'], ['ONU', 'display onu info'], ['Optical mode', 'display optmode'], ['Board temp', 'display board-temperatures']];
+var CLI_QUICK = [['Version', 'display version'], ['System', 'display sysinfo'], ['CPU', 'display cpu info'], ['Memory', 'display memory info'], ['Optics', 'display optic'], ['WiFi clients', 'display wifi associate'], ['Signal', 'display wlan stainfo'], ['Neighbors', 'display wifi neighbor'], ['SN', 'display sn'], ['Device info', 'display deviceInfo'], ['ONU', 'display onu info'], ['Optical mode', 'display optmode'], ['Board temp', 'display board-temperatures']];
 async function telnetRun(cmd) {
   if (typeof location !== 'undefined' && location.protocol === 'https:') {
-    return { ok: false, code: 'https-blocked', error: 'Local server needs the router page over http, not https.' };
+    return { ok: false, code: 'https-blocked', error: 'Local server needs the router page over HTTP, not HTTPS.' };
   }
   var res;
   try {
@@ -864,54 +865,55 @@ function bridgeErr(raw) {
   if (m === 'login timeout') return 'Router login timed out. Check the root password and try again.';
   if (m === 'login prompt did not appear') return 'No login prompt from the router. Check Telnet LAN and try again.';
   if (m === 'bridge timeout (45 s)') return 'Command timed out after 45 seconds. Try again.';
-  if (m === 'bridge busy, retry shortly') return 'Local server is busy. Wait a moment, then try again.';
+  if (m === 'bridge busy. Try again shortly.') return 'Local server is busy. Wait a moment, then try again.';
   if (m === 'wrong root password') return 'Wrong root password. Check the password and try again.';
-  if (m.indexOf('port 23 unreachable') === 0) return m;
+  if (m === 'Command rejected (display commands only)') return 'That command is not allowed. Only display commands can run.';
+  if (m.indexOf('Port 23 unreachable') === 0) return m;
   return 'Local server error (' + m + '). Restart run.cmd and try again.';
 }
-async function onWapRun(cmd) {
-  var msg = document.getElementById('wap-msg'), out = document.getElementById('wap-out');
+async function onCliRun(cmd) {
+  var msg = document.getElementById('cli-msg'), out = document.getElementById('cli-out');
   if (!msg || !out) return;
   if (!S.telnetPw) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enter the root password first.'; return; }
   if (S.wapBusy) { msg.className = 'msg'; msg.textContent = 'Already running…'; return; }
   S.wapBusy = true;
-  var runBtn = document.getElementById('wap-run');
+  var runBtn = document.getElementById('cli-run');
   if (runBtn) runBtn.disabled = true;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Running ' + cmd + '…'; out.style.display = 'none';
-  var cp0 = document.getElementById('wap-copy'); if (cp0) cp0.style.display = 'none';
+  var cp0 = document.getElementById('cli-copy'); if (cp0) cp0.style.display = 'none';
   try {
     var r = await telnetRun(cmd);
-    msg = document.getElementById('wap-msg') || msg; out = document.getElementById('wap-out') || out;
+    msg = document.getElementById('cli-msg') || msg; out = document.getElementById('cli-out') || out;
     if (!msg.isConnected || !out.isConnected) { awayNote('super', !r.ok); return; }
     if (r.ok) {
       out.textContent = r.output || '(empty)';
       out.style.display = '';
-      var cp = document.getElementById('wap-copy'); if (cp) cp.style.display = '';
+      var cp = document.getElementById('cli-copy'); if (cp) cp.style.display = '';
       var outLen = (r.output || '').length;
       msg.className = 'msg ok'; msg.textContent = 'OK (' + outLen + ' byte' + (outLen === 1 ? '' : 's') + ').';
     } else { msg.className = 'msg err'; msg.textContent = r.error ? bridgeErr(r.error) : 'Command failed. Check that run.cmd is running, then try again.'; }
   } catch (e) {
-    msg = document.getElementById('wap-msg') || msg;
+    msg = document.getElementById('cli-msg') || msg;
     if (!msg.isConnected) { awayNote('super', true); return; }
     msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e);
   } finally {
     S.wapBusy = false;
-    var rb = document.getElementById('wap-run');
+    var rb = document.getElementById('cli-run');
     if (rb) rb.disabled = false;
   }
 }
-async function onSigLoad() {
-  var msg = document.getElementById('sig-msg'), out = document.getElementById('sig-out');
+async function onSignalLoad() {
+  var msg = document.getElementById('signal-msg'), out = document.getElementById('signal-out');
   if (!msg || !out) return;
   if (!S.telnetPw) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enter the root password in the WAP CLI section first.'; return; }
   if (S.wapBusy) { msg.className = 'msg'; msg.textContent = 'Already running…'; return; }
   S.wapBusy = true;
-  var sigBtn = document.getElementById('sig-load');
+  var sigBtn = document.getElementById('signal-load');
   if (sigBtn) sigBtn.disabled = true;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Reading signal via Telnet…'; out.innerHTML = '';
   try {
     var r = await telnetRun('display wlan stainfo');
-    msg = document.getElementById('sig-msg') || msg; out = document.getElementById('sig-out') || out;
+    msg = document.getElementById('signal-msg') || msg; out = document.getElementById('signal-out') || out;
     if (!msg.isConnected || !out.isConnected) { awayNote('super', !r.ok); return; }
     if (!r.ok) { msg.className = 'msg err'; msg.textContent = r.error ? bridgeErr(r.error) : 'Command failed. Check that run.cmd is running, then try again.'; return; }
     var rows = parseStainfo(r.output);
@@ -920,30 +922,30 @@ async function onSigLoad() {
       rows.map(function (s) {
         return '<tr><td data-h="MAC" class="mono">' + esc(s.mac) + '</td><td data-h="SSID">' + esc(s.ssid) + '</td><td data-h="Band" class="mono">' + esc(s.band) + '</td><td data-h="RSSI" class="mono">' + esc(s.rssi) + '</td><td data-h="Quality" class="mono">' + esc(s.quality) + '</td><td data-h="Tx" class="mono">' + esc(s.tx) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
-    msg.className = 'msg ok'; msg.textContent = rows.length + ' devices found, strongest first.';
+    msg.className = 'msg ok'; msg.textContent = (rows.length === 1 ? '1 device found, strongest first.' : rows.length + ' devices found, strongest first.');
   } catch (e) {
-    msg = document.getElementById('sig-msg') || msg;
+    msg = document.getElementById('signal-msg') || msg;
     if (!msg.isConnected) { awayNote('super', true); return; }
     msg.className = 'msg err'; msg.textContent = bridgeOldMsg(e);
   } finally {
     S.wapBusy = false;
-    var sb = document.getElementById('sig-load');
+    var sb = document.getElementById('signal-load');
     if (sb) sb.disabled = false;
   }
 }
 function tabSuper() {
-  var rl = S.role ? esc(S.role.user) + ' · ' + (S.role.type === '0' ? 'Super-admin' : (S.role.type === '1' ? 'Normal' : '?')) : 'Unknown';
+  var rl = S.role ? esc(S.role.user) + ' · ' + (S.role.type === '0' ? 'Super-admin' : (S.role.type === '1' ? 'Limited' : '?')) : 'Unknown';
   var cli = '<h2 class="sec"><span class="n">a</span>WAP CLI</h2><div class="panel">' +
     '<p class="dim" style="margin-top:0">Web: <b>' + rl + '</b> · ' + stockLink('html/ssmp/accoutcfg/account.asp', 'Change password (Stock UI)') + '</p>' +
     '<p class="dim">display commands (read-only) via the Local server to root Telnet. The password stays in this tab only and is not stored.</p>' +
     '<p class="dim" style="font-size:12px">Output may include identifiers like the serial. Do not share screenshots.</p>' +
-    '<div class="formline"><div class="field"><label for="wap-pw">Root password</label><input id="wap-pw" type="password" autocomplete="new-password" name="hgconsole-new-rootpw" value="' + esc(S.telnetPw) + '"></div></div>' +
+    '<div class="formline"><div class="field"><label for="cli-pw">Root password</label><input id="cli-pw" type="password" autocomplete="new-password" name="hgconsole-new-rootpw" value="' + esc(S.telnetPw) + '"></div></div>' +
     '<p class="dim" style="font-size:12px;margin:0 0 8px">Not the Support/Admin web UI password. This is the root Telnet account password. Forgot it? System &gt; Config &gt; Audit from router.</p>' +
-    '<div class="toolbar" role="group" aria-label="Quick commands">' + WAP_QUICK.map(function (q, i) { return '<button class="btn small" data-wap="' + i + '">' + esc(q[0]) + '</button>'; }).join('') + '</div>' +
-    '<div class="formline"><div class="field" style="flex:1"><label for="wap-cmd">Custom command (display …)</label><input id="wap-cmd" type="text" autocomplete="off" spellcheck="false" placeholder="display …"></div><button class="btn primary" id="wap-run">Run</button></div>' +
-    '<div class="msg" role="status" id="wap-msg"></div><pre class="term" id="wap-out" style="display:none"></pre><div class="toolbar"><button class="btn small" id="wap-copy" style="display:none">Copy output</button></div></div>';
+    '<div class="toolbar" role="group" aria-label="Quick commands">' + CLI_QUICK.map(function (q, i) { return '<button class="btn small" data-cli="' + i + '">' + esc(q[0]) + '</button>'; }).join('') + '</div>' +
+    '<div class="formline"><div class="field" style="flex:1"><label for="cli-cmd">Custom command (display …)</label><input id="cli-cmd" type="text" autocomplete="off" spellcheck="false" placeholder="display …"></div><button class="btn primary" id="cli-run">Run</button></div>' +
+    '<div class="msg" role="status" id="cli-msg"></div><pre class="term" id="cli-out" style="display:none"></pre><div class="toolbar"><button class="btn small" id="cli-copy" style="display:none">Copy output</button></div></div>';
   var sig = '<h2 class="sec"><span class="n">b</span>WiFi signal</h2><div class="panel">' +
     '<p class="dim" style="margin-top:0">Per-device RSSI from Telnet (not available over the web).</p>' +
-    '<div class="toolbar"><button class="btn primary" id="sig-load">Load signal</button></div><div class="msg" role="status" id="sig-msg"></div><div id="sig-out"></div></div>';
+    '<div class="toolbar"><button class="btn primary" id="signal-load">Load signal</button></div><div class="msg" role="status" id="signal-msg"></div><div id="signal-out"></div></div>';
   return '<div id="srv-ver-note-super">' + srvVerNoteHtml() + '</div>' + cli + sig;
 }

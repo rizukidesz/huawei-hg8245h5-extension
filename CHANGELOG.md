@@ -6,6 +6,28 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 Nothing yet.
 
+## [0.3.0] - 2026-12-29
+
+Setup, copy, and visual polish from three audits.
+
+### Setup
+
+- Options onboarding is 2 steps with an Open router link; popup presets are clickable.
+- Manifest gains author and homepage; README, Help About, and footers credit the author.
+- Default-address and list-full messages match their buttons; run.cmd links nodejs.org.
+
+### Copy
+
+- Misleading labels fixed: gateway tooltip, special needs, KP sentinel, plurals, Reload data.
+- Server and console wording paired (reject, busy, port 23); empty states guide recovery.
+- Cryptic IDs and function names renamed (cli, signal, signin, log, scan, firm, dhcpsrv).
+
+### Visual
+
+- Danger hover contrast fixed; custom-address and attribution rows wrap at 360px.
+- Popup and options use the console green accent and gain dark mode.
+- Touch targets 44px, inputs 16px, sticky subnav scrolls, dead rules removed.
+
 ## [0.2.0] - 2026-12-29
 
 Modular console split plus docs. The save guard now uses flags.

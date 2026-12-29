@@ -88,7 +88,8 @@ function render(origins) {
     const code = document.createElement('code');
     code.textContent = origin;
     const status = document.createElement('span');
-    status.className = 'dim';
+    status.className = 'status-err';
+    status.setAttribute('role', 'status');
     chrome.permissions.contains({ origins: [origin + '/*'] }).then((granted) => {
       if (!granted) status.textContent = 'Permission revoked. Remove this entry, then add it again.';
     }).catch(() => {});
@@ -104,7 +105,7 @@ function render(origins) {
       try {
         applied = await applyOrigins(next, current);
       } catch (e) {
-        say('Could not remove that address. Try again.', false);
+        say('Could not remove ' + origin + '. Try again.', false);
         remove.disabled = false;
         return;
       }
@@ -155,12 +156,12 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
     }
     if (PRESETS.includes(origin)) {
       input.value = '';
-      say('That address already works with no setup.', true);
+      say('That address is a default. No need to add it.', true);
       document.getElementById('url').focus();
       return;
     }
     if (origins.length >= 50) {
-      say('Address list is full (max 50). Delete one first.', false);
+      say('Address list is full (max 50). Remove one first.', false);
       return;
     }
     const granted = await chrome.permissions.request({ origins: [origin + '/*'] });
@@ -176,13 +177,13 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
     }
     if (PRESETS.includes(origin)) {
       input.value = '';
-      say('That address already works with no setup.', true);
+      say('That address is a default. No need to add it.', true);
       render(fresh);
       document.getElementById('url').focus();
       return;
     }
     if (fresh.length >= 50) {
-      say('Address list is full (max 50). Delete one first.', false);
+      say('Address list is full (max 50). Remove one first.', false);
       render(fresh);
       return;
     }
@@ -192,7 +193,7 @@ document.getElementById('add-form').addEventListener('submit', async (e) => {
     say('Added ' + origin + '.', true);
     document.getElementById('url').focus();
   } catch (err) {
-    say('Could not add that address. Try again.', false);
+    say('Could not add ' + origin + '. Try again.', false);
   } finally {
     btn.disabled = false;
   }

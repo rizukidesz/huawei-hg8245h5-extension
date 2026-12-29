@@ -21,7 +21,7 @@ async function onPortAdd() {
     msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Port must be 1 to 65535.'; return;
   }
   var w = wanForwards();
-  if (!w) { msg.className = 'msg err'; msg.textContent = 'WAN domain unreadable. Reload console and try again.'; return; }
+  if (!w) { msg.className = 'msg err'; msg.textContent = 'WAN domain unreadable. Reload data and try again.'; return; }
   var risky = ['21', '22', '23', '53', '80', '443', '5060'].indexOf(exPort) >= 0;
   if (!confirm((risky ? 'Port ' + exPort + ' is a common service port. ' : '') + 'Open port ' + exPort + ' to ' + client + '?')) return;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
@@ -184,7 +184,7 @@ async function onParentalAdd() {
   var mac = (document.getElementById('parental-mac').value || '').trim().replace(/-/g, ':').toUpperCase();
   var desc = (document.getElementById('parental-desc').value || '').trim();
   var tpl = document.getElementById('parental-tpl').value;
-  if (!validMac(mac)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid MAC format.'; return; }
+  if (!validMac(mac)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid MAC format. Example: AA:BB:CC:DD:EE:FF.'; return; }
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var pcBtn = document.getElementById('parental-add');
   if (pcBtn) pcBtn.disabled = true;
@@ -254,10 +254,10 @@ async function onDdnsAdd() {
     user: val('ddns-user'), pass: (document.getElementById('ddns-pass').value || '').trim(), host: val('ddns-host')
   };
   if (!vals.domain || !vals.user || !vals.pass || !vals.host) {
-    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Domain, user, password, host are required.'; return;
+    msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Domain, user, password, and host are required.'; return;
   }
   var wanDomain = document.getElementById('ddns-wan').value;
-  if (!wanDomain) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Select a WAN.'; return; }
+  if (!wanDomain) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Choose a WAN.'; return; }
   if (!confirm('Add DDNS? The password goes to the router inside the URL (firmware limit) and may stay in router logs, DevTools, and proxy logs.')) return;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var ddnsBtn = document.getElementById('ddns-add');
@@ -370,7 +370,7 @@ async function onUpnpToggle() {
     if (S.tab !== myTab) { awayNote(myTab, true); return; }
     var m3 = document.getElementById('upnp-msg');
     if (m3) {
-      if (e.message === 'partial') { m3.className = 'msg err'; m3.textContent = 'UPnP partially applied. Main and slave differ. Reload data and check.'; }
+      if (e.message === 'partial') { m3.className = 'msg err'; m3.textContent = 'UPnP partially applied. Main and slave units differ. Reload data and check.'; }
       else { m3.className = 'msg err'; m3.textContent = userErr(e.message || 'network'); }
     }
     enableBtn('upnp-toggle', upnpBtn);
@@ -511,7 +511,7 @@ async function onProfileApply(i, btn) {
   if (!p) return;
   var msg = document.getElementById('prof-msg');
   if (!validProfile(p)) { msg.className = 'msg err'; msg.textContent = 'Profile "' + p.name + '" is invalid. Delete and re-save it.'; return; }
-  if (!confirm('Apply profile "' + p.name + '"? DNS, DHCP, firewall, UPnP, WLAN advanced get overwritten.')) return;
+  if (!confirm('Apply profile "' + p.name + '"? DNS, DHCP, firewall, UPnP, WiFi advanced get overwritten.')) return;
   btn.disabled = true;
   savingOps++;
   var done = [], fail = [];
@@ -608,14 +608,14 @@ async function onProfileApply(i, btn) {
     var m2 = document.getElementById('prof-msg');
     if (m2) {
       m2.className = fail.length ? 'msg err' : 'msg ok';
-      m2.textContent = 'Done. Applied: ' + (done.join(', ') || '-') + (fail.length ? '. Failed: ' + fail.join(', ') : '') + '.';
+      m2.textContent = (fail.length ? 'Partially applied. ' : 'Done. ') + 'Applied: ' + (done.join(', ') || '-') + (fail.length ? '. Failed: ' + fail.join(', ') : '') + '.';
     }
   } catch (e) {
     if (e && e.expired) { if (btn) btn.disabled = false; return boot(true); }
     if (S.tab !== myTab) { awayNote(myTab, true); return; }
     if (btn) btn.disabled = false;
     var m3 = document.getElementById('prof-msg');
-    if (m3) { m3.className = 'msg err'; m3.textContent = 'Stopped: ' + (e.message || 'network') + '.'; }
+    if (m3) { m3.className = 'msg err'; m3.textContent = 'Stopped. ' + userErr(e.message || 'network'); }
   } finally { savingOps--; }
 }
 async function onProfileDel(i) {
@@ -691,7 +691,7 @@ function onProfileImport(ev) {
       }
     } catch (e) {
       if (S.tab !== myTab) { awayNote(myTab, true); return; }
-      msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'File is not a valid profile. Pick a file exported by this console.';
+      msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Not a valid profile file. Pick a file exported by this console.';
     } finally { savingOps--; }
     ev.target.value = '';
   };
@@ -845,7 +845,7 @@ function cfgAnalysisHtml(xml) {
     else if (w.kp) {
       var kpPlain = '';
       try { kpPlain = hwFieldPlain(w.kp) || ''; } catch (e) { kpPlain = ''; }
-      pwCell = kpPlain ? maskedPwHtml(kpPlain) : '<span class="dim">KP (encrypted, unsupported)</span>';
+      pwCell = kpPlain ? maskedPwHtml(kpPlain) : '<span class="dim">KP-UNSUPPORTED</span>';
     }
     else pwCell = '<span class="dim">(empty)</span>';
     return '<tr><td data-h="Radio" class="mono">.' + esc(w.instance) + '</td><td data-h="SSID">' + esc(w.ssid || '-') + '</td><td data-h="Password">' + pwCell + '</td></tr>';
@@ -924,7 +924,7 @@ async function runQuickDefaults(msg) {
     }
     if (!left) break;
     if (S.cfgGen !== myGen) return;
-    if (msg) msg.textContent = 'Check common passwords ' + (i + 1) + '/' + QUICK_DEFAULTS.length + '…';
+    if (msg) msg.textContent = 'Checking common passwords ' + (i + 1) + '/' + QUICK_DEFAULTS.length + '…';
     await new Promise(function (r) { setTimeout(r, 0); });
   }
   if (S.cfgGen !== myGen) return;
@@ -970,8 +970,8 @@ function onCfgAnalyze() {
       runQuickDefaults(msg);
     }
     if (enc) {
-      msg.textContent = 'Decrypting encrypted config…';
-      hwDecryptConfigXml(buf).then(proceed, function (e) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Decrypt failed (' + (e && e.message ? e.message : 'format not supported') + '). Pick the original file, or re-export it from the router.'; });
+      msg.textContent = 'Decrypting config…';
+      hwDecryptConfigXml(buf).then(proceed, function (e) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Decryption failed (' + (e && e.message ? e.message : 'format not supported') + '). Pick the original file, or re-export it from the router.'; });
     } else {
       var text = '';
       try { text = new TextDecoder('utf-8', { fatal: false }).decode(buf); } catch (e) {}
@@ -1039,7 +1039,7 @@ async function onCfgUpload(which) {
   catch (e) {
     if (e && e.expired) { upEnable(); return boot(true); }
     if (S.tab !== myTab) { awayNote(myTab, true); return; }
-    msg.className = 'msg err'; msg.textContent = 'Upload failed (network?). The router probably did not change. Try again.';
+    msg.className = 'msg err'; msg.textContent = 'Upload failed. The router probably did not change. Check the connection and try again.';
     upEnable();
     return;
   } finally { savingOps--; }
@@ -1061,7 +1061,7 @@ async function onCfgUpload(which) {
   }
   else if (res === 'rejected') { msg.className = 'msg err'; msg.textContent = 'Rejected (s1012). File mismatch, or the account cannot upload. Use the original backup, or sign in as Support.'; upEnable(); }
   else if (res === 'dropped') { msg.className = 'msg'; msg.textContent = 'Connection dropped (router may be restarting). Wait 2-3 minutes.'; upEnable(); }
-  else if (res === 'notoken') { msg.className = 'msg err'; msg.textContent = 'Could not get an upload token (session?). Reload console.'; upEnable(); }
+  else if (res === 'notoken') { msg.className = 'msg err'; msg.textContent = 'Could not get an upload token (session?). Reload data and try again.'; upEnable(); }
   else { msg.className = 'msg err'; msg.textContent = 'Unknown response (' + res + '). Open the Stock UI and check whether the config changed.'; upEnable(); }
 }
 async function onCfgDl(btn) {

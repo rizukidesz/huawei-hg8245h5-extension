@@ -60,18 +60,18 @@ var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
 var OFF_KEY = 'hgconsole';
 var OFF_VAL = 'off2';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.2.0';
+var CONSOLE_VER = '0.3.0';
 var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
 var WAN_SRC = null;
 var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];
 // EACH SUBS ORDER MUST MATCH THE H2 ORDER IN THE RELATED TAB HTML
 var SUBS = {
-  wifi: [['radio', 'Radio'], ['stats', 'Packet stats'], ['sta', 'WiFi devices'], ['nap', 'Nearby APs']],
+  wifi: [['radio', 'Radios'], ['stats', 'Packet stats'], ['sta', 'WiFi devices'], ['nap', 'Nearby APs']],
   diagnostics: [['conn', 'Connection diagnostics'], ['self', 'Device self-test'], ['speed', 'Speed'], ['log', 'Diagnostic log'], ['oc', 'Stock One-Click']],
   advanced: [['mac', 'MAC'], ['dhcp', 'Static DHCP'], ['lease', 'Active leases'], ['dmz', 'DMZ'], ['info', 'Advanced info'], ['fast', 'Fast Setting']],
-  network: [['dns', 'DNS'], ['dhcp', 'DHCP'], ['host', 'Static DNS'], ['pm', 'Port mapping'], ['fw', 'Firewall'], ['wa', 'WLAN advanced'], ['pc', 'Parental'], ['ddns', 'DDNS'], ['upnp', 'UPnP'], ['oa', 'ONT auth'], ['prof', 'Backup profiles'], ['acl', 'Device access']],
-  system: [['dev', 'Devices'], ['wan', 'WAN'], ['optic', 'Optics'], ['prov', 'Service provisioning'], ['voip', 'VoIP'], ['eth', 'Ethernet ports'], ['hn', 'HomeNet'], ['time', 'Time (SNTP)'], ['arp', 'ARP ping'], ['accounts', 'Accounts'], ['fw', 'Firmware'], ['cfg', 'Config']],
-  help: [['isp', 'Report to ISP'], ['sup', 'Support'], ['lab', 'Lab endpoint'], ['expert', 'Expert mode'], ['attr', 'Attribution'], ['about', 'About']],
+  network: [['dns', 'DNS'], ['dhcpsrv', 'DHCP'], ['host', 'Static DNS'], ['pm', 'Port mapping'], ['fw', 'Firewall'], ['wa', 'WiFi advanced'], ['pc', 'Parental'], ['ddns', 'DDNS'], ['upnp', 'UPnP'], ['oa', 'ONT Auth'], ['prof', 'Backup profiles'], ['acl', 'Device access']],
+  system: [['dev', 'Devices'], ['wan', 'WAN'], ['optic', 'Optics'], ['prov', 'Service provisioning'], ['voip', 'VoIP'], ['eth', 'Ethernet ports'], ['hn', 'HomeNet'], ['time', 'Time (SNTP)'], ['arp', 'ARP ping'], ['accounts', 'Accounts'], ['firm', 'Firmware'], ['cfg', 'Config']],
+  help: [['isp', 'Report for ISP'], ['sup', 'Support'], ['lab', 'Lab endpoint'], ['expert', 'Expert mode'], ['attr', 'Attribution'], ['about', 'About']],
   super: [['cli', 'WAP CLI'], ['signal', 'WiFi signal']]
 };
 var DNS_PRESETS = [['AdGuard (ad blocker)', '94.140.14.14', '94.140.15.15'], ['NextDNS (ad blocker)', '45.90.28.0', '45.90.30.0'], ['Cloudflare Secure', '1.1.1.2', '1.0.0.2'], ['Quad9 (malware block)', '9.9.9.9', '149.112.112.112'], ['Google', '8.8.8.8', '8.8.4.4']];
@@ -112,7 +112,7 @@ var ATTRIBUTIONS = [
   ['sec-aceh/Huawei-HG8245H5-Security-Audit', 'https://github.com/sec-aceh/Huawei-HG8245H5-Security-Audit', 'HG8245H5 security audit approach'],
   ['0xWerz/hg8245h5-repeater', 'https://github.com/0xWerz/hg8245h5-repeater', 'HG8245H5 repeater service']
 ];
-var NH_REPORT = 'Hi, reporting an internet problem.\nName: \nCustomer number: \nPhone: \nPackage: \nProblem: \nAlready restarted modem: \nLOS/PON light: \nWAN status: \nOptical RX: ';
+var ISP_REPORT = 'Hi, reporting an internet problem.\nName: \nCustomer number: \nPhone: \nPackage: \nProblem: \nModem restarted (yes/no): \nLOS/PON light: \nWAN status: \nOptical RX: ';
 var VOIP_ERR_ID = {
   '-': '-', '': '-',
   'ERROR_ONU_OFFLINE': 'ONT offline',

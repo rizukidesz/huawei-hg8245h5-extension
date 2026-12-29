@@ -52,7 +52,7 @@ function labRowsHtml() {
       '<td data-h="Bytes" class="mono">' + r.bytes + '</td>' +
       '<td data-h="Info" class="mono">' + esc(r.info || '-') + '</td>' +
       '<td data-h=""><button class="btn small" data-labprev="' + i + '">View</button> <button class="btn small" data-labdump="' + i + '">Dump</button></td></tr>' +
-      '<tr id="labprev-' + i + '" style="display:none"><td colspan="5"><div class="toolbar"><button class="btn small" data-labcopy2="' + i + '">Copy content</button></div><pre id="labpre-' + i + '" class="mono" style="white-space:pre-wrap;max-height:240px;overflow:auto">' + esc(r.sample || '') + '</pre></td></tr>';
+      '<tr id="labprev-' + i + '" style="display:none"><td colspan="5"><div class="toolbar"><button class="btn small" data-labcopy2="' + i + '">Copy content</button></div><pre id="labpre-' + i + '" class="term" style="max-height:240px">' + esc(r.sample || '') + '</pre></td></tr>';
   }).join('');
 }
 var LAB_SENSITIVE = { stPreSharedKey: { 1: 1 } };
@@ -314,7 +314,7 @@ async function onDnsRestore() {
   var msg = document.getElementById('dns-msg');
   var orig = loadDnsOrig();
   if (!orig) {
-    msg.className = 'msg err'; msg.textContent = 'No ISP default recorded yet. It saves automatically when this tab opens with original DNS.';
+    msg.className = 'msg err'; msg.textContent = 'No ISP default recorded yet. It is recorded automatically when this tab opens with the original DNS.';
     return;
   }
   await doSetDns(orig[0], orig[1] || '');
@@ -325,7 +325,7 @@ function onDnsOrigReset() {
   render();
   restoreTab(S.tab);
   var m = document.getElementById('dns-msg');
-  if (m) { m.className = 'msg ok'; m.textContent = 'ISP default forgotten. It records again on next open.'; }
+  if (m) { m.className = 'msg ok'; m.textContent = 'ISP default forgotten. It will be recorded again when this tab opens.'; }
 }
 async function onDhcpSrvSave() {
   var myTab = S.tab;
@@ -389,7 +389,7 @@ async function onDnsHostAdd() {
   var ip = (ipEl.value || '').trim(), name = (nmEl.value || '').trim().toLowerCase();
   if (!validIp(ip)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid IP format.'; return; }
   if (name.length > 253 || (/^[0-9.]+$/.test(name) && name.indexOf('.') >= 0 && !validIp(name)) || !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(name)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid domain format.'; return; }
-  if (S.dnsHosts.length >= 20) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'List is full (max 20 entries).'; return; }
+  if (S.dnsHosts.length >= 20) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Static DNS list is full (max 20 entries). Delete one first.'; return; }
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Adding…';
   var hostBtn = document.getElementById('host-add');
   if (hostBtn) hostBtn.disabled = true;

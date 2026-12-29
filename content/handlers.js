@@ -26,7 +26,7 @@ async function onPbc(i, btn) {
   var myTab = S.tab;
   var r = S.radios[i];
   if (!r) return;
-  if (!confirm('Start WPS PBC on ' + r.ssid + '? Pairing window about 2 minutes.')) return;
+  if (!confirm('Start WPS PBC on ' + r.ssid + '? The pairing window lasts about 2 minutes.')) return;
   var msg = document.getElementById('msg' + i);
   if (!msg) return;
   btn.disabled = true;
@@ -86,7 +86,7 @@ async function onSaveWifi(i, btn) {
     if (vals.password != null && new TextEncoder().encode(vals.password).length > 63) return fail('Password must be at most 63 bytes.');
   }
   if (vals.password === '' && !r.masked && r.password) {
-    if (!confirm('Password left blank. The router may reject it or open the WiFi. Continue?')) {
+    if (!confirm('Password left blank. The router may reject it or leave the WiFi open. Continue?')) {
       var lb = document.querySelector('#hgconsole [data-save="' + i + '"]');
       if (lb) lb.disabled = false;
       saving = false;
@@ -126,7 +126,7 @@ async function onSaveWifi(i, btn) {
         msg.className = seen ? 'msg ok' : 'msg err';
         if (!seen) msg.textContent = 'The router replied OK but the values do not match yet. Reload data and check.';
         else if (r.masked && vals.password == null) msg.textContent = 'Saved and verified. Password unchanged.';
-        else if (vals.password != null && vals.password !== '') msg.textContent = 'Saved and verified. The radio reconnects briefly. (password cannot be read back)';
+        else if (vals.password != null && vals.password !== '') msg.textContent = 'Saved and verified. The radio reconnects briefly. (Password cannot be read back)';
         else msg.textContent = 'Saved and verified. The radio reconnects briefly.';
       } else {
         r.ssid = vals.ssid; r.advertised = vals.advertised; r.enabled = vals.enabled;
@@ -173,7 +173,7 @@ async function onDelMac(domain, btn) {
   var myTab = S.tab;
   if (S.mac.whitelist) {
     var m0 = document.getElementById('mac-msg');
-    if (m0) { m0.className = 'msg err'; m0.textContent = 'Whitelist mode: delete via the Stock UI to avoid wrong blocks.'; }
+    if (m0) { m0.className = 'msg err'; m0.textContent = 'Whitelist mode: delete via the Stock UI to avoid blocking the wrong devices.'; }
     return;
   }
   var entry = S.mac.list.filter(function (e) { return e.domain === domain; })[0] || {};
@@ -211,7 +211,7 @@ async function onAddDhcp() {
   var macEl = document.getElementById('dhcp-mac'), ipEl = document.getElementById('dhcp-ip');
   var msg = document.getElementById('dhcp-msg');
   var mac = (macEl.value || '').trim().replace(/-/g, ':').toUpperCase(), ip = (ipEl.value || '').trim();
-  if (!validMac(mac)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid MAC format. Example AA:BB:CC:DD:EE:FF.'; return; }
+  if (!validMac(mac)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid MAC format. Example: AA:BB:CC:DD:EE:FF.'; return; }
   var ipErr = checkLanIp(ip);
   if (ipErr) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = ipErr; return; }
   if (S.dhcpStatic.some(function (e) { return normMac(e.mac) === normMac(mac) || normIp(e.ip) === normIp(ip); })) {
@@ -293,9 +293,9 @@ async function onSetDmz(enable) {
   var existing = S.dmz.length ? S.dmz[0].domain : '';
   var w = wanForwards();
   var xNode = existing || (w && w.domain ? w.domain.replace(/\.WAN(IP|PPP)Connection\.\d+$/, '') + '.X_HW_DMZ' : '');
-  if (!xNode) { msg.className = 'msg err'; msg.textContent = 'DMZ domain unreadable. Reload console and try again.'; return; }
+  if (!xNode) { msg.className = 'msg err'; msg.textContent = 'DMZ domain unreadable. Reload data and try again.'; return; }
   if (!enable && !existing) { msg.className = 'msg ok'; msg.textContent = 'DMZ is already off.'; return; }
-  if (enable && !confirm('Turn on DMZ to ' + ip + '? Every port opens to that host.')) return;
+  if (enable && !confirm('Turn on DMZ to ' + ip + '? This opens every port to that host.')) return;
   if (!enable && !confirm('Turn off DMZ?')) return;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   var dmzSet = document.getElementById('dmz-set'), dmzOff = document.getElementById('dmz-off');
@@ -384,7 +384,7 @@ async function onArpRun() {
   var wan = document.getElementById('arp-wan').value;
   var wantEnable = document.getElementById('arp-enable').checked;
   if (!/^\d+$/.test(interval) || !/^\d+$/.test(repeat) || +interval < 1 || +repeat < 1 || +interval > 999999 || +repeat > 999999) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Interval and repeat must be 1 to 999999.'; return; }
-  if (!wan) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Select a WAN.'; return; }
+  if (!wan) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Choose a WAN.'; return; }
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Running…';
   var arpBtn = document.getElementById('arp-run');
   if (arpBtn) arpBtn.disabled = true;
@@ -422,8 +422,8 @@ async function onSntpSave() {
     ntp1: ntpVal(1), ntp2: ntpVal(2), ntp3: val('sntp-ntp3'), ntp4: val('sntp-ntp4'), wan: val('sntp-wan')
   };
   if (![v.ntp1, v.ntp2, v.ntp3, v.ntp4].every(validHost)) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Invalid NTP server format.'; return; }
-  if (v.enable && ![v.ntp1, v.ntp2, v.ntp3, v.ntp4].some(function (x) { return !!x; })) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Enable needs at least one NTP server.'; return; }
-  if (!v.wan) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Select a WAN for SNTP.'; return; }
+  if (v.enable && ![v.ntp1, v.ntp2, v.ntp3, v.ntp4].some(function (x) { return !!x; })) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Auto sync needs at least one NTP server.'; return; }
+  if (!v.wan) { msg.className = 'msg err'; msg.setAttribute('role', 'alert'); msg.textContent = 'Choose a WAN for SNTP.'; return; }
   if (!confirm('Save SNTP? A wrong clock corrupts log timestamps and DHCP.')) return;
   msg.className = 'msg'; msg.setAttribute('role', 'status'); msg.textContent = 'Saving…';
   var sntpBtn = document.getElementById('sntp-save');
@@ -509,7 +509,7 @@ function fallbackCopy(t) {
   } catch (e) { return false; }
 }
 function onNhCopy() {
-  copyText(NH_REPORT, document.getElementById('nh-msg'), 'Template copied. Fill it in and send it to your ISP.');
+  copyText(ISP_REPORT, document.getElementById('isp-report-msg'), 'Template copied. Fill it in and send it to your ISP.');
 }
 async function fetchDebugLogText() {
   var token = '';
@@ -672,7 +672,7 @@ function opticTrendHtml() {
   var cur = S.optic && S.optic.rx !== '' ? parseFloat(S.optic.rx) : (has.length ? has[has.length - 1] : null);
   var warn = '';
   if (cur != null && !isNaN(cur)) {
-    if (cur < -28) warn = '<div class="warnbox" style="border-color:var(--badline);color:var(--bad)">RX ' + cur + ' dBm, too weak. Contact your ISP; the fiber or a splitter may be faulty.</div>';
+    if (cur < -28) warn = '<div class="warnbox bad">RX ' + cur + ' dBm, too weak. Contact your ISP; the fiber or a splitter may be faulty.</div>';
     else if (cur < -25) warn = '<div class="warnbox">RX ' + cur + ' dBm is getting weak. Monitor it and check the fiber connector on the ONT.</div>';
   }
   var spark = has.length >= 2 ? '<div style="margin:8px 0">' + sparkline(rxv, { color: 'var(--acc)' }) +
@@ -771,7 +771,7 @@ function histHtml() {
   }).join('');
   var ds = S.speedHist.filter(function (h) { return h.down != null; }).map(function (h) { return h.down; });
   var avg = ds.length ? (ds.reduce(function (a, b) { return a + b; }, 0) / ds.length).toFixed(1) : '-';
-  return '<h3 style="font-size:14px;margin:14px 0 6px">History (' + S.speedHist.length + ', avg download ' + avg + ' Mbps)</h3>' +
+  return '<h3 class="h-sub">History (' + S.speedHist.length + ', avg download ' + avg + ' Mbps)</h3>' +
     '<div style="overflow-x:auto"><table class="grid" aria-label="Speed history"><thead><tr><th>Time</th><th>Download</th><th>Upload</th><th>Ping</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 function dbgStore(text) {
@@ -787,7 +787,7 @@ async function onLogAnalyze() {
     if (!S.dbglog) {
       if (msg) { msg.className = 'msg'; msg.textContent = 'Loading…'; }
       dbgStore(await fetchDebugLogText());
-      var pre = document.getElementById('dbg-pre');
+      var pre = document.getElementById('log-view');
       if (pre) pre.style.display = '';
       dbgRender();
     }
@@ -845,7 +845,7 @@ async function onDebugView() {
   msg.className = 'msg'; msg.textContent = 'Loading…';
   try {
     dbgStore(await fetchDebugLogText());
-    var pre = document.getElementById('dbg-pre');
+    var pre = document.getElementById('log-view');
     if (pre) pre.style.display = '';
     dbgRender();
   } catch (e) {
@@ -854,10 +854,10 @@ async function onDebugView() {
   }
 }
 function dbgRender() {
-  var pre = document.getElementById('dbg-pre');
+  var pre = document.getElementById('log-view');
   if (!pre || !S.dbglog) return;
   pre.style.display = '';
-  var q = ((document.getElementById('dbg-q') || {}).value || '').toLowerCase();
+  var q = ((document.getElementById('log-filter') || {}).value || '').toLowerCase();
   var lines = S.dbgLines || (S.dbgLines = S.dbglog.split('\n'));
   var shown = q ? lines.filter(function (l) { return l.toLowerCase().indexOf(q) >= 0; }) : lines.slice(-300);
   var total = shown.length;

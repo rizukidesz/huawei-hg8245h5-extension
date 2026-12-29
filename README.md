@@ -2,18 +2,18 @@
 
 <h1 align="center">HG8245H5 Console</h1>
 
-<p align="center">A Chromium extension that replaces the stock web UI of the Huawei HG8245H5 router with a modern dashboard.</p>
+<p align="center">A Chromium extension that replaces the Stock UI of the Huawei HG8245H5 router with a modern dashboard.</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="version 0.2.0">
+  <img src="https://img.shields.io/badge/version-0.3.0-blue" alt="version 0.3.0">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license MIT">
   <img src="https://img.shields.io/badge/manifest-MV3-orange" alt="manifest V3">
   <img src="https://img.shields.io/badge/Chrome-116+-yellowgreen" alt="Chrome 116 or newer">
   <img src="https://img.shields.io/badge/Node-18+-yellowgreen" alt="Node 18 or newer">
 </p>
 
-Overview, WiFi, diagnostics plus speed test, advanced, network, system,
-super-admin, help. Data comes straight from the router, no cloud account.
+Overview, WiFi, Diagnostics plus Speed test, Advanced, Network, System,
+Super-admin, Help. Data comes straight from the router, no cloud account.
 This is the same console as the userscript edition, packaged as Manifest V3
 so it installs without a userscript manager.
 
@@ -23,10 +23,10 @@ Every number below is measured from this repo, not estimated.
 
 | Fact | Count | How to verify |
 | ---- | ----- | ------------- |
-| Content modules | 13 files, 7,455 lines | `wc -l` over the 13 files in the module map |
+| Content modules | 13 files, 7,463 lines | `wc -l` over the 13 files in the module map |
 | Tabs and subpages | 8 tabs, 47 subpages | `TABS` and `SUBS` in `content/constants.js` |
-| Fix history | 109 entries across 7 rounds (0.1.1 to 0.1.7) | Bullets counted in `CHANGELOG.md` |
-| Router coverage | 6 preset gateways over http and https, up to 50 custom origins | `PRESETS` in `shared/origin-check.js`, cap in `options/options.js` |
+| Fix history | 118 entries across 8 rounds (0.1.1 to 0.1.7 plus 0.3.0) | Bullets counted in `CHANGELOG.md` |
+| Router coverage | 6 preset gateways over `http` and `https`, up to 50 custom origins | `PRESETS` in `shared/origin-check.js`, cap in `options/options.js` |
 | Server endpoints | 3 (`GET /`, `POST /telnet`, `POST /speed`) | Route table in `server/server.js` |
 | Dependencies | 0 | No package.json, no vendored code |
 
@@ -78,15 +78,15 @@ order. There are no imports between them and no build step.
 | `content/parsers.js` | String and JS arg utils, ASP page parsers, config XML helpers | 854 |
 | `content/crypto-net.js` | sha256, AES, HW decrypt, CRC, audit, session, fetch layer, login | 507 |
 | `content/writers.js` | Router write calls, JSON storage, locks, capture, path probes | 489 |
-| `content/ui-base.js` | Icons, theme, CSS, formatters, validators, shared state, HTML helpers | 414 |
-| `content/tabs.js` | Per-tab pages, QR, role, server and release checks, Telnet bridge | 949 |
+| `content/ui-base.js` | Icons, theme, CSS, formatters, validators, shared state, HTML helpers | 416 |
+| `content/tabs.js` | Per-tab pages, QR, role, server and release checks, Telnet bridge | 951 |
 | `content/shell.js` | Render, bindings, tab and subpage switch, gauges, loaders | 503 |
 | `content/handlers.js` | Save handlers, availability, snapshots, history, debug log | 868 |
 | `content/lab.js` | Lab endpoint probe, redaction, DNS origin reset | 455 |
 | `content/config-tools.js` | WAN forwards, accounts, profiles, crack, config analysis | 1082 |
-| `content/speed-views.js` | Speed test, reboot, loading and login views | 558 |
+| `content/speed-views.js` | Speed test, reboot, loading and sign-in views | 559 |
 | `content/app.js` | Device merge, boot, notifications, palette, pill, CSS inject | 495 |
-| `content/boot.js` | Settings migrate, start, console boot call | 148 |
+| `content/boot.js` | Settings migrate, start, console boot call | 151 |
 
 `CONSOLE_VER` lives in `content/constants.js`. The file list lives in
 `shared/content-files.js`; `manifest.json` keeps an equal copy because
@@ -99,7 +99,7 @@ Manual install, two ways. Both start the same way:
 1. Open `chrome://extensions`.
 2. Turn on Developer mode (top right).
 3. Pick one:
-   - **Release zip:** download the extension zip from Releases (plus the
+   - **Release zip:** download the extension zip from [Releases](https://github.com/rizukidesz/huawei-hg8245h5-extension/releases) (plus the
      server zip if you want Telnet and PC-measured speed), unpack it anywhere,
      then use "Load unpacked" and point at the extension folder (the one containing manifest.json).
      The in-browser speed test works without the server.
@@ -110,7 +110,7 @@ example, `http://192.168.100.1`) and the console loads automatically.
 
 Not in the Chrome Web Store yet. Publishing needs a paid developer
 account, which is not in the budget right now. If you can help with that,
-open an issue.
+open an [issue](https://github.com/rizukidesz/huawei-hg8245h5-extension/issues).
 
 Release zips carry an allowlist only. Extension: `manifest.json` plus
 `background/`, `content/` (the 13 module files), `icons/`, `options/`,
@@ -131,7 +131,7 @@ Same console, different shell:
   Uninstall does not delete origin data. Use Reset saved data in Help > About to delete it.
 - Router coverage: six preset gateway addresses work out of the
   box (192.168.100.1, 192.168.18.1, 192.168.1.1, 192.168.0.1,
-  192.168.3.1, 10.0.0.1 over http and https); others can be added on
+  192.168.3.1, 10.0.0.1 over `http` and `https`); others can be added on
   the options page.
 
 ## Permissions
@@ -160,7 +160,7 @@ defaults. Removing an origin unregisters it and drops the permission.
 
 ## Server
 
-The optional Local server started from the userscript edition, without the
+The optional Local server was carried over from the userscript edition, without the
 static file server, LAN URLs, and loader PIN. It keeps read-only Telnet
 (WAP CLI) and a speed test measured from the PC, adds a JSON status
 probe on `/`, still binds to loopback only, and refuses to boot below
@@ -226,7 +226,7 @@ never commit secrets, serial numbers, or LAN captures.
 
 ## Changelog
 
-All notable changes live in `CHANGELOG.md`. Latest release: 0.2.0.
+All notable changes live in `CHANGELOG.md`. Latest release: 0.3.0.
 
 ## File map
 
@@ -259,3 +259,7 @@ time (extra calls get 429).
 
 Protocols were mapped from open-source research. The full list is inside
 the console (Help > Attribution) and in `content/constants.js`.
+
+## Author
+
+By Rizki Fadhilah ([rizukidesz](https://github.com/rizukidesz)). Project: [rizukidesz/huawei-hg8245h5-extension](https://github.com/rizukidesz/huawei-hg8245h5-extension). License: MIT, see `LICENSE`.

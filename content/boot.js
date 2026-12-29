@@ -78,13 +78,16 @@ function start() {
   try {
     var st = localStorage.getItem('hgconsole-sub');
     if (st) { var sp = JSON.parse(st); S.sub = plainObj(sp) ? sp : {}; }
+    // Renamed sub keys: system fw->firm, network dhcp->dhcpsrv.
+    if (S.sub.system === 'fw') S.sub.system = 'firm';
+    if (S.sub.network === 'dhcp') S.sub.network = 'dhcpsrv';
   } catch (e) {}
   try {
     var nv = localStorage.getItem('hgconsole-nav');
     if (nv) { var np = JSON.parse(nv); S.navOpen = plainObj(np) ? np : {}; }
   } catch (e) {}
   try {
-    var tl = localStorage.getItem(TACH_KEY);
+    var tl = localStorage.getItem(SPEED_KEY);
     if (tl) { var tp = JSON.parse(tl); S.speedLocal = plainObj(tp) ? tp : null; }
   } catch (e) {}
   try { applyThemePref(themePref()); } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }

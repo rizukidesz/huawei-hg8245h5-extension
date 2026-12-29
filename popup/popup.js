@@ -38,7 +38,7 @@ async function checkServer() {
     el.textContent = 'Something else is using port 18745. Stop it, then start run.cmd.';
   } catch (e) {
     el.className = 'down';
-    el.textContent = 'Local server is not running. Start it with run.cmd.';
+    el.textContent = 'Local server is not running. Double-click server/run.cmd (Node 18 or newer, once per boot).';
   }
 }
 

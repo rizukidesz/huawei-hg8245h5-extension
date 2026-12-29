@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HG8245H5 Console options</title>
+<title>HG8245H5 Console Options</title>
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
 <main>
-  <h1>HG8245H5 Console options</h1>
-  <p>Reload the router page after enable or update.</p>
+  <h1>HG8245H5 Console Options</h1>
+  <p>Setup in 2 steps: 1. Open the router page. 2. If its address is not in the default list, add it below, then reload the router page.</p>
+  <p><a href="http://192.168.100.1" target="_blank" rel="noopener">Open the router page (http://192.168.100.1)</a></p>
 
   <section aria-labelledby="h-default">
     <h2 id="h-default">Default router addresses</h2>
@@ -18,7 +19,7 @@
       <li><code>http://192.168.100.1</code>, <code>http://192.168.18.1</code>, <code>http://192.168.1.1</code></li>
       <li><code>http://192.168.0.1</code>, <code>http://192.168.3.1</code>, <code>http://10.0.0.1</code></li>
     </ul>
-    <p>Each address works over http and https.</p>
+    <p>Each address works over <code>http</code> and <code>https</code>.</p>
   </section>
 
   <section aria-labelledby="h-custom">
@@ -27,7 +28,7 @@
     Choosing Add this site asks the browser for permission once per site. The address must be a
     private LAN IP of the router. Add each http and https variant separately.</p>
     <ul id="custom"></ul>
-    <p id="empty">No other addresses yet.</p>
+    <p id="empty">No custom addresses yet.</p>
     <form id="add-form" novalidate>
       <label for="url">Router address</label>
       <input type="url" id="url" name="url" placeholder="http://192.168.2.1"
@@ -42,9 +43,10 @@
     <p>The optional Local server (read-only Telnet, speed test measured from the PC)
     listens on port <code>18745</code>. Start it with <code>run.cmd</code>
     from the <code>server</code> folder, once per boot. Telnet and
-    Local server measurement need http; the in-browser speed test also
-    runs on https. Details are in the <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension">project README</a>.</p>
+    Local server measurement need <code>http</code>; the in-browser speed test also
+    runs on <code>https</code>. Details are in the <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension" target="_blank" rel="noopener">project repo</a>.</p>
   </section>
+  <footer>By Rizki Fadhilah (rizukidesz) · MIT</footer>
 </main>
 <script type="module" src="options.js"></script>
 </body>
