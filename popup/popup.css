@@ -1,6 +1,6 @@
 body {
   margin: 0;
-  min-width: 240px;
+  min-width: 280px;
   font: 14px/1.5 system-ui, sans-serif;
   color: #18212a;
   background: #fff;
@@ -16,25 +16,7 @@ h1 span {
   color: #586673;
   font-weight: normal;
 }
-#server {
-  margin: 0 0 12px;
-  min-height: 1.5em;
-}
-#server.ok {
-  color: #0f7a44;
-}
-#server.down {
-  color: #be352d;
-}
-#update {
-  margin: 0 0 12px;
-  padding: 8px 10px;
-  border: 1px solid #0f7a44;
-  border-radius: 6px;
-}
-#update a {
-  color: #0f7a44;
-}
+select, #stock { width: 100%; min-height: 44px; margin-bottom: 10px; font: inherit; }
 button {
   cursor: pointer;
   font: inherit;
@@ -87,17 +69,11 @@ button:not(:disabled):hover { border-color: #0f7a44; }
 button:not(:disabled):active { transform: translateY(1px); }
 button.primary:hover { background: #0c6338; border-color: #0c6338; }
 a:hover { color: #0c6338; }
-#presets ul { margin: 8px 0; padding-left: 22px; }
-#presets li { margin: 2px 0; }
 @media (prefers-color-scheme: dark) {
   body { color: #e4ebf1; background: #0e1216; }
   button { background: #161c22; border-color: #6b7682; color: #e4ebf1; }
   button.primary, button.primary:hover { background: #3ddc84; border-color: #3ddc84; color: #05271a; }
   a, .linkbtn { color: #3ddc84; }
   button:focus-visible, a:focus-visible { outline-color: #3ddc84; }
-  #server.ok { color: #3ddc84; }
-  #server.down { color: #ef5b52; }
-  #update { border-color: #3ddc84; }
-  #update a { color: #3ddc84; }
   h1 span { color: #93a0ab; }
 }

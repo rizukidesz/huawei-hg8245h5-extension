@@ -1,5 +1,3 @@
-// HG8245H5 Console content parsers.js: string and JS arg utils, ASP page parsers, config XML helpers.
-// Part 2 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 function $(sel, root) { return (root || document).querySelector(sel); }
 function esc(s) {
@@ -9,7 +7,7 @@ function esc(s) {
 }
 function plainObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function stockLink(path, label) {
-  return '<a class="btn" href="/' + esc(path) + '" target="_blank" rel="noopener">' + esc(label) + '</a>';
+  return '<a class="btn" href="' + esc(ROUTER_ORIGIN) + '/' + esc(path) + '" target="_blank" rel="noreferrer">' + esc(label) + '</a>';
 }
 
 // ==PARSERS-START==
@@ -31,7 +29,7 @@ function unescapeHtml(s) {
 function cleanArg(s) { return decodeHex(unescapeHtml(s)); }
 function splitJsArgs(s) {
   s = s || '';
-  var out = [], cur = '', qc = null, bs = false;
+  var stack = [], out = [], cur = '', qc = null, bs = false;
   for (var i = 0; i < s.length; i++) {
     var c = s[i];
     if (qc) {
@@ -41,10 +39,16 @@ function splitJsArgs(s) {
       else { cur += c; }
     } else {
       if (c === '"' || c === "'") { qc = c; cur += c; }
-      else if (c === ',') { out.push(cur.trim()); cur = ''; }
+      else if ('([{'.includes(c)) { stack.push(c); cur += c; }
+      else if (')]}'.includes(c)) {
+        if ('([{'.indexOf(stack.pop()) !== ')]}'.indexOf(c)) throw new Error('Malformed arguments');
+        cur += c;
+      }
+      else if (!stack.length && c === ',') { out.push(cur.trim()); cur = ''; }
       else { cur += c; }
     }
   }
+  if (stack.length || qc) throw new Error('Unterminated arguments');
   if (cur.trim() !== '' || s.slice(-1) === ',') out.push(cur.trim());
   return out.map(function (a) {
     if (a.length >= 2 && (a[0] === '"' || a[0] === "'") && a.slice(-1) === a[0]) {
@@ -73,7 +77,7 @@ function extractCalls(src, name) {
       }
       j++;
     }
-    if (depth > 0) { at = i + tag.length; continue; }
+    if (depth > 0 || out.length >= 2048) throw new Error('Invalid constructor list');
     out.push(src.slice(i + tag.length, j - 1));
     at = j;
   }
@@ -85,7 +89,7 @@ function callArgs(src, name) {
   });
 }
 function jsVar(src, name) {
-  var re = new RegExp("var " + name + "\\s*=\\s*(?:'([^']*)'|\"([^\"]*)\"|([^;\\s]+))", "g");
+  var re = new RegExp("\\bvar\\s+" + name + "\\s*=\\s*(?:'([^']*)'|\"([^\"]*)\"|([^;\\s]+))", "g");
   var s = src || '', m, last = '';
   while ((m = re.exec(s)) !== null) {
     last = m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : (m[3] || ''));
@@ -108,9 +112,9 @@ function parseDevices(src) {
   if (!calls.length) calls = callArgs(src, 'USERDevice');
   var out = [];
   calls.forEach(function (a) {
-    if (a.length < 10) return;
+    if (a.length < 10 || !/^(online|offline)$/i.test(a[6])) return;
     var mac = normMac(a[2]);
-    if (!mac) return;
+    if (!validMac(mac)) return;
     var host = a[9] || '', alias = a[13] || '';
     var online = String(a[6] || '').toLowerCase() === 'online';
     var link = a[7] || '';
@@ -133,7 +137,7 @@ function parseDevStats(src) {
   callArgs(src, 'USERDev').forEach(function (a) {
     if (a.length < 12) return;
     var mac = normMac(a[2]);
-    if (!mac) return;
+    if (!validMac(mac)) return;
     var online = String(a[6] || '').toLowerCase() === 'online';
     var rssi = parseInt(a[10], 10), rate = parseInt(a[11], 10);
     var parts = String(a[8] || '').split(':');
@@ -149,10 +153,6 @@ function parseDevStats(src) {
   return map;
 }
 function parseWlan(src) {
-  var keys = {};
-  callArgs(src, 'stPreSharedKey').forEach(function (a) {
-    if (a.length >= 2 && a[0] && a[1]) keys[a[0]] = a[1];
-  });
   var out = [];
   callArgs(src, 'stWlan').forEach(function (a) {
     if (a.length < 8) return;
@@ -165,24 +165,16 @@ function parseWlan(src) {
     var inst = String(domain).split('.').pop();
     // WLAN instance convention: .1 is 2.4 GHz, .2 is 5 GHz; else guess from the interface name.
     var band = inst === '2' ? '5G' : inst === '1' ? '2.4G' : (/\.2$/.test(a[23] || '') || /wl1|5[gG]/i.test(a[1] || '') ? '5G' : '2.4G');
-    var pw = keys[domain + '.PreSharedKey.1'] || '';
-    var masked = /^\*+$/.test(pw);
     out.push({
       domain: domain, instance: domain.split('.').pop(), partial: partial,
       band: band, ifName: a[1] || '', enabled: a[2] === '1', ssid: normSsid(a[3]),
       advertised: a[4] === '1', deviceNum: a[5] || '', wmm: a[6] || '',
       beaconType: beacon, authMode: auth, encModes: enc,
-      rekey: a[18] || '', password: masked ? '' : pw, masked: masked
     });
   });
-  var seen = {}, ded = [];
+  var seen = Object.create(null), ded = [];
   out.forEach(function (r) {
     if (!seen[r.domain]) { seen[r.domain] = r; ded.push(r); }
-    else if (!seen[r.domain].password && r.password) {
-      var i = ded.indexOf(seen[r.domain]);
-      seen[r.domain] = r;
-      ded[i] = r;
-    }
   });
   return ded;
 }
@@ -212,31 +204,6 @@ function normInt(s) {
   if (!/^-?\d+$/.test(t)) return t;
   return String(parseInt(t, 10));
 }
-function wifiAuthKind(r) {
-  var bcn = (r && r.beaconType) || '', auth = (r && r.authMode) || '', enc = (r && r.encModes) || '';
-  if (/11i|WPA/i.test(bcn)) return 'wpa';
-  if (/WEP|Basic/i.test(bcn + ' ' + auth + ' ' + enc)) return 'wep';
-  return 'open';
-}
-function logTs(l) {
-  var m = /(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})/.exec(String(l || ''));
-  return m ? m[1] : String(l || '').slice(0, 40);
-}
-function maskWiderThan24(mask) {
-  var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(mask || '').trim());
-  if (!m) return false;
-  var bits = m.slice(1).map(Number);
-  if (bits.some(function (x) { return x > 255; })) return false;
-  var n = ((bits[0] << 24) | (bits[1] << 16) | (bits[2] << 8) | bits[3]) >>> 0;
-  var prefix = 0;
-  for (var i = 31; i >= 0; i--) {
-    if ((n >>> i) & 1) prefix++;
-    else break;
-  }
-  var expect = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-  if (n !== expect) return false;
-  return prefix < 24;
-}
 function parseWan(src) {
   var out = [];
   function shift(a) {
@@ -247,11 +214,8 @@ function parseWan(src) {
   callArgs(src, 'WanPPP').forEach(function (a) {
     if (a.length < 24) return;
     var s = shift(a);
-    var ips = a.filter(function (v) {
-      return validIp(v) && v !== '0.0.0.0' && v.indexOf('255.') !== 0;
-    });
-    var user = null;
-    a.forEach(function (v) { if (v.indexOf('@') >= 0) user = v; });
+    if (!/^(Connected|Disconnected|Connecting|Down|Up|Disabled|Enabled)$/i.test(a[3 + s])) return;
+
     var up = parseInt(a[38 + s], 10);
     var ePpp = {
       domain: a[0] || '', service: wanService(a, a[25 + s]), type: 'PPPoE',
@@ -260,7 +224,7 @@ function parseWan(src) {
       nat: a[14 + s] || '', dns: (a[16 + s] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean),
       vlan: a[21 + s] || '', mtu: a[35 + s] || '', ac: a[36 + s] || '',
       uptime: isNaN(up) ? null : up, reason: a[4 + s] || '',
-      addresses: ips, pppoe: user
+      addresses: []
     };
     if (!wanIpOk(ePpp.ip)) return;
     if (!wanIpOk(ePpp.gateway)) return;
@@ -269,11 +233,8 @@ function parseWan(src) {
   callArgs(src, 'WanIP').forEach(function (a) {
     if (a.length < 24) return;
     var s = shift(a);
-    var ips = a.filter(function (v) {
-      return validIp(v) && v !== '0.0.0.0' && v.indexOf('255.') !== 0;
-    });
-    var user = null;
-    a.forEach(function (v) { if (v.indexOf('@') >= 0) user = v; });
+    if (!/^(Connected|Disconnected|Connecting|Down|Up|Disabled|Enabled)$/i.test(a[3 + s])) return;
+
     var up = parseInt(a[41 + s], 10);
     var eIp = {
       domain: a[0] || '', service: wanService(a, a[24 + s]), type: 'IP',
@@ -283,7 +244,7 @@ function parseWan(src) {
       dns: (a[18 + s] || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean),
       vlan: a[19 + s] || '', mtu: a[33 + s] || '', ac: '',
       uptime: isNaN(up) ? null : up, reason: a[4 + s] || '',
-      addresses: ips, pppoe: user
+      addresses: []
     };
     if (!wanIpOk(eIp.ip)) return;
     if (!wanIpOk(eIp.gateway)) return;
@@ -302,7 +263,7 @@ function parseWanStats(src) {
   return best;
 }
 function parseOptic(src) {
-  var o = { status: '', tx: '', rx: '', volt: '', temp: '', bias: '', vendor: '', serial: '', date: '', txwl: '', rxwl: '', range: '', los: '', linkTime: '', ponTx: null, ponRx: null };
+  var o = { status: '', tx: '', rx: '', volt: '', temp: '', bias: '', vendor: '', date: '', txwl: '', rxwl: '', range: '', los: '', linkTime: '', ponTx: null, ponRx: null };
   var calls = callArgs(src, 'stOpticInfo');
   if (calls.length && calls[0].length >= 6) {
     var a = calls[0];
@@ -314,7 +275,7 @@ function parseOptic(src) {
     o.tx = (a[i + 1] || '').trim(); o.rx = (a[i + 2] || '').trim();
     o.volt = (a[i + 3] || '').trim(); o.temp = (a[i + 4] || '').trim();
     o.bias = (a[i + 5] || '').trim();
-    o.vendor = (a[i + 8] || '').trim(); o.serial = (a[i + 9] || '').trim();
+    o.vendor = (a[i + 8] || '').trim();
     o.date = (a[i + 10] || '').trim(); o.txwl = (a[i + 11] || '').trim();
     o.rxwl = (a[i + 12] || '').trim(); o.range = (a[i + 13] || '').trim();
     o.los = (a[i + 14] || '').trim();
@@ -331,10 +292,10 @@ function parseOptic(src) {
   return o;
 }
 function parseSysInfo(src) {
-  var s = { serial: '', hw: '', fw: '', model: '', uptime: null, cpu: null, mem: null };
+  var s = { hw: '', fw: '', model: '', uptime: null, cpu: null, mem: null };
   var calls = callArgs(src, 'stDeviceInfo');
   if (calls.length && calls[0].length >= 5) {
-    s.serial = calls[0][1] || ''; s.hw = calls[0][2] || ''; s.fw = calls[0][3] || ''; s.model = calls[0][4] || '';
+    s.hw = calls[0][2] || ''; s.fw = calls[0][3] || ''; s.model = calls[0][4] || '';
   }
   var up = jsVar(src, 'dev_uptime') || (/uptime='(\d+)'/.exec(src || '') || [])[1];
   if (up) { var un = parseInt(up, 10); s.uptime = isNaN(un) ? null : un; }
@@ -342,7 +303,6 @@ function parseSysInfo(src) {
   if (cpu) { var cn = parseInt(cpu, 10); s.cpu = isNaN(cn) ? null : cn; }
   var mem = (jsVar(src, 'memUsed') || '').replace('%', '');
   if (mem) { var mn = parseInt(mem, 10); s.mem = isNaN(mn) ? null : mn; }
-  if (!s.serial) s.serial = (/"SerialNumber"\s*=\s*"([^"]+)"/.exec(src || '') || [])[1] || '';
   return s;
 }
 function parseEth(src) {
@@ -430,7 +390,7 @@ function parseStaList(src) {
   callArgs(src, 'stAssociatedDevice').forEach(function (a) {
     if (a.length < 10 || !a[1]) return;
     var mac = normMac(a[1]);
-    if (seen[mac]) return;
+    if (!validMac(mac) || seen[mac]) return;
     seen[mac] = 1;
     out.push({
       mac: mac, uptime: parseInt(a[2], 10) || 0, rate: a[3] || '',
@@ -540,7 +500,7 @@ function parseTr069(src) {
 function parseProvisioning(csv) {
   var b = String(csv || '').split(',');
   var dev = (b[1] || '').trim(), olt = (b[2] || '').trim(), ems = (b[3] || '').trim(), acs = (b[4] || '').trim();
-  if (dev === '' && olt === '' && ems === '' && acs === '') return null;
+  if (!/^\d+$/.test(dev) || !/^0x[\da-f]+$/i.test(olt) || !/^\d+$/.test(ems) || !/^\d+$/.test(acs)) return null;
   var rows = [];
   rows.push(dev === '0'
     ? ['ok', 'ONT registration', 'ONT registered to OLT.']
@@ -560,13 +520,6 @@ function parseProvisioning(csv) {
   return rows;
 }
 function parseVoip(src) {
-  var uris = {}, users = {};
-  callArgs(src, 'stLineURI').forEach(function (a) {
-    if (a[0]) uris[a[0].split('.').slice(0, -1).join('.')] = a[1] || '';
-  });
-  callArgs(src, 'stAuth').forEach(function (a) {
-    if (a[0]) users[a[0].split('.').slice(0, -1).join('.')] = a[1] || '';
-  });
   var regtimes = {};
   var m = /AllCodeAndReason\s*=\s*['"]([^'"]*)['"]/.exec(src || '');
   if (m) {
@@ -579,12 +532,9 @@ function parseVoip(src) {
   callArgs(src, 'stLine').forEach(function (a) {
     if (a.length < 6 || !a[0]) return;
     var key = a[0];
-    var user = users[key] || '';
-    user = user.replace(/^[^:]*:/, '').replace(/@.*$/, '');
     var no = (key.match(/Line\.(\d+)/) || [])[1] || String(out.length + 1);
     out.push({
-      no: no, uri: uris[key + '.SIP'] || uris[key] || '', user: user,
-      pots: a[2] || no, status: a[3] || '', call: a[4] || '', regerr: a[5] || '',
+      no: no, pots: a[2] || no, status: a[3] || '', call: a[4] || '', regerr: a[5] || '',
       regtime: regtimes[parseInt(no, 10)] || ''
     });
   });
@@ -604,7 +554,7 @@ function parseHomeNet(src) {
   var aps = [];
   callArgs(src, 'stApDevice').forEach(function (a) {
     if (a.length >= 6 && a[0]) aps.push({
-      domain: a[0], type: a[1] || '', sn: a[2] || '', hw: a[3] || '', sw: a[4] || '',
+      domain: a[0], type: a[1] || '', hw: a[3] || '', sw: a[4] || '',
       uptime: a[5] || '', channel: a[6] || '', online: a[8] || '', band: a[9] || ''
     });
   });
@@ -615,45 +565,14 @@ function parseHomeNet(src) {
   var plc = [];
   callArgs(src, 'stPlcAdptInfos').forEach(function (a) {
     if (a.length >= 8 && a[0]) plc.push({
-      domain: a[0], name: a[1] || '', vendor: a[2] || '', sn: a[4] || '',
+      domain: a[0], name: a[1] || '', vendor: a[2] || '',
       hw: a[5] || '', sw: a[6] || '', mac: normMac(a[7])
     });
   });
   return { aps: aps, ssids: ssids, plc: plc };
 }
-function parseMainPageToken(src) {
-  var m = /MainPageToken\s*=\s*"([^"]+)"/.exec(src || '');
-  return m ? m[1] : null;
-}
-function parseRandCnt(src) {
-  var m = /GetRandCnt\(\)\s*\{\s*return\s*'([0-9a-fA-F]{32})'/.exec(src || '');
-  return m ? m[1] : null;
-}
-function parseOnttoken(src) {
-  var m = /id="hwonttoken"[^>]*value="([0-9a-fA-F]+)"/.exec(src || '') ||
-    /name="onttoken"[^>]*value="([0-9a-fA-F]+)"/.exec(src || '');
-  return m ? m[1] : null;
-}
-function pageTitle(src) {
-  var m = /<title>([^<]*)<\/title>/i.exec(src || '');
-  return m ? m[1].trim() : '';
-}
 function parseLoginVars(src) {
   return { fail: jsVar(src, 'FailStat'), times: jsVar(src, 'LoginTimes'), lockLeft: jsVar(src, 'LockLeftTime'), model: jsVar(src, 'ProductName') };
-}
-function parseErrCode(src) {
-  var m = /ErrCode\s*=\s*["']([^"']+)["']/.exec(src || '');
-  if (m) return m[1];
-  m = /"result"\s*:\s*(\d+)/.exec(src || '');
-  if (m) return '0x' + parseInt(m[1], 10).toString(16);
-  return null;
-}
-var ERR_TEXT = { '0x0': 'ok', '0x1': 'rejected, no change made' };
-function errText(code) {
-  if (code === '0x0') return ERR_TEXT['0x0'];
-  if (code === '0x1') return ERR_TEXT['0x1'];
-  if (!/^0x[0-9a-f]+$/i.test(String(code))) return String(code);
-  return 'rejected (' + code + '), no change made';
 }
 function parseDhcpServer(src) {
   var o = { domain: '', enabled: '', start: '', end: '', lease: '', dns1: '', dns2: '', gw: '', mask: '' };
@@ -677,7 +596,7 @@ function parseDnsHosts(src) {
   return out;
 }
 function parsePortMap(src) {
-  var ports = {};
+  var ports = Object.create(null);
   callArgs(src, 'stPortMappingPortList').forEach(function (a) {
     if (a.length < 5 || !a[0]) return;
     var key = String(a[0]).replace(/\.X_HW_Portlist\.\d+$/, '');
@@ -697,7 +616,7 @@ function parsePortMap(src) {
 }
 function parseFirewallFull(src) {
   var en = jsVar(src, 'Tr181FltsecEnable'), lv = jsVar(src, 'Tr181FltsecLevelx');
-  if (en !== '' || lv !== '') return { tr181: true, enabled: en === '1', level: lv.replace(/^X_HW_/, '') };
+  if (['0', '1'].includes(en) && lv) return { tr181: true, enabled: en === '1', level: lv.replace(/^X_HW_/, '') };
   var legacy = jsVar(src, 'FltsecLevelx');
   if (legacy !== '') return { tr181: false, enabled: legacy !== 'Disable', level: legacy };
   return null;
@@ -724,32 +643,11 @@ function parseParental(src) {
   });
   return { rules: rules, templates: templates };
 }
-function parseDdns(src) {
-  var out = [];
-  callArgs(src, 'stDdns').forEach(function (a) {
-    if (a.length >= 6 && a[0]) out.push({
-      domain: a[0], enabled: a[1] === '1', provider: normSsid(a[2]), user: normSsid(a[3]),
-      port: normInt(a[4]), name: normSsid(a[5]), host: normSsid(a[6]),
-      status: a[8] || '', err: a[9] || '', updated: a[10] || ''
-    });
-  });
-  return out;
-}
 function parseUpnp(src) {
   var main = jsVar(src, 'enblMainUpnp'), slv = jsVar(src, 'enblSlvUpnp');
   var maps = callArgs(src, 'stUpnpPortMapping').length;
-  if (main === '' && slv === '' && !maps) return null;
+  if (!['0', '1'].includes(main)) return null;
   return { main: main === '1', slv: slv === '1', maps: maps, hasMain: main !== '', hasSlv: slv !== '' };
-}
-function parseOntAuth(src) {
-  function inp(name) {
-    var m = new RegExp('name="' + name + '"[^>]*value="([^"]*)"').exec(src || '');
-    return m ? m[1] : '';
-  }
-  var mode = inp('Authmode');
-  if (mode === '' && inp('LOIDValue') === '') return null;
-  var loid = inp('LOIDValue');
-  return { mode: mode,   loid: loid };
 }
 function parseSntp(src) {
   var calls = callArgs(src, 'stTimeInfo');
@@ -762,93 +660,19 @@ function parseSntp(src) {
     dstStartM: a[12] || '', dstEndM: a[13] || ''
   };
 }
-function parseArpPing(src) {
-  var out = [];
-  callArgs(src, 'ArpPingItem').forEach(function (a) {
-    if (!a.some(function (v) { return v !== ''; })) return;
-    if (a.some(function (v) { return /get(CheckVal|SelectVal|Value)\(|getElementById|document\.|function\s*\(/.test(v); })) return;
-    out.push({ domain: a[0] || '', enabled: a[1] === '1', wan: String(a[2] || '').trim(), interval: normInt(a[3]), repeat: normInt(a[4]) });
-  });
-  return out;
-}
-function parseUsers(src) {
-  var out = [];
-  callArgs(src, 'stNormalUserInfo').forEach(function (a) {
-    if (a.length >= 1 && a[0]) out.push({ name: a[0], f1: a[1] || '', f2: a[2] || '' });
-  });
-  return out;
-}
-function parseRepeater(src) {
-  // shortcut: no flag index proven in reviewed code; heuristic kept until hardware confirms the layout
-  var calls = callArgs(src, 'stRepeaterInfo');
-  if (!calls.length) return null;
-  var a = calls[0];
-  var on = a.some(function (v) { return v !== '' && v !== '0'; });
-  return { ssid: a[0] || '', on: on ? true : null };
-}
-function parseOntReg(src) {
-  var m = /new ONTInfo\((.*?)\)/.exec(src || '');
-  var ponm = /var ontPonMode\s*=\s*'([^']*)'/.exec(src || '');
-  var matchm = /var ontMatchOLTStatus\s*=\s*'([^']*)'/.exec(src || '');
-  if (!m && !ponm) return null;
-  var id = '', status = '';
-  if (m) { var a = splitJsArgs(m[1]).map(cleanArg); id = a[1] || ''; status = (a[2] || '').toUpperCase(); }
-  return { id: id, status: status, pon: ponm ? ponm[1].toUpperCase() : '', match: matchm ? matchm[1] : '' };
-}
 function parseWps(src) {
   var map = {};
   callArgs(src, 'stWpsPin').forEach(function (a) {
     if (!a[0]) return;
     var mm = /WLANConfiguration\.(\d+)/.exec(a[0]);
-    if (mm) map[mm[1]] = { method: a[1] || '', flag: a[4] || '' };
+    if (mm) map[mm[1]] = { enabled: a[1] ? !/^(disabled|-)$/i.test(a[1]) : null };
   });
   return map;
 }
-function cfgAttr(tag, name) {
-  var m = new RegExp('(?:\\s|")' + name + '\\s*=\\s*"([^"]*)"').exec(tag);
-  return m ? m[1] : '';
-}
-function xmlUnesc(s) {
-  return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
-}
-function xmlEsc(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
-function parseCfgUsers(xml) {
-  var out = [], re = /<X_HW_WebUserInfoInstance\b((?:\s+[A-Za-z0-9_:]+="[^"]*")*)\s*\/?>/g, m;
-  while ((m = re.exec(xml))) {
-    var pm = cfgAttr(m[0], 'PassMode');
-    out.push({ user: cfgAttr(m[0], 'UserName'), level: cfgAttr(m[0], 'UserLevel'), enabled: cfgAttr(m[0], 'Enable'), passmode: pm, locked: pm !== '0', pw: pm === '0' ? xmlUnesc(cfgAttr(m[0], 'Password')) : '', stored: xmlUnesc(cfgAttr(m[0], 'Password')), salt: cfgAttr(m[0], 'Salt'), hex: '' });
-  }
-  return out;
-}
-function cfgWifiList(xml) {
-  var text = String(xml || ''), out = [];
-  var re = /<WLANConfigurationInstance\b((?:\s+[A-Za-z0-9_:]+="[^"]*")*)\s*\/?>/g, m;
-  while ((m = re.exec(text))) {
-    var inst = cfgAttr(m[0], 'InstanceID'), ssid = xmlUnesc(cfgAttr(m[0], 'SSID'));
-    var nxt = text.indexOf('<WLANConfigurationInstance', m.index + 10);
-    var seg = text.slice(m.index, nxt > m.index ? Math.min(nxt, m.index + 16000) : m.index + 16000);
-    var pskTag = /<PreSharedKeyInstance\b[^>]*>/.exec(seg);
-    var raw = pskTag ? xmlUnesc(cfgAttr(pskTag[0], 'PreSharedKey')) : '', kp = pskTag ? xmlUnesc(cfgAttr(pskTag[0], 'KeyPassphrase')) : '';
-    var plain = '';
-    try { plain = raw ? (hwFieldPlain(raw) || '') : ''; } catch (e) {}
-    out.push({ instance: inst, ssid: ssid, psk: plain, kp: kp });
-  }
-  return out;
-}
-function patchCfgSuperadmin(xml, user, newpass) {
-  if (!/^[A-Za-z0-9!@#$_.+-]{4,32}$/.test(newpass || '')) return { ok: false, err: 'Password 4-32 chars: letters/digits/!@#$_.+-' };
-  var count = 0;
-  var patched = String(xml).replace(/<X_HW_WebUserInfoInstance\b((?:\s+[A-Za-z0-9_:]+="[^"]*")*)\s*\/?>/g, function (tag) {
-    if (cfgAttr(tag, 'UserName') !== user || !/\sPassword\s*=/.test(tag) || !/\sPassMode\s*=/.test(tag)) return tag;
-    count++;
-    var t = tag.replace(/\sPassword\s*=\s*"[^"]*"/, ' Password="' + xmlEsc(newpass) + '"');
-    t = t.replace(/\sSalt\s*=\s*"[^"]*"/, '');
-    t = t.replace(/\sPassMode\s*=\s*"[^"]*"/, ' PassMode="0"');
-    return t;
-  });
-  if (count !== 1) return { ok: false, err: 'Account ' + user + ' not found / format not supported' };
-  if (patched.indexOf('InternetGatewayDevice') < 0) return { ok: false, err: 'Marker missing after patch' };
-  return { ok: true, text: patched };
+
+function parseAcl(src) {
+  var calls = callArgs(src, 'stAclInfo');
+  if (!calls.length || calls[0].length < 4 || !calls[0][0] || !calls[0].slice(1, 4).every(v => v === '0' || v === '1')) return null;
+  var a = calls[0];
+  return { domain: a[0], telnetLan: a[1] === '1', httpWifi: a[2] === '1', telnetWifi: a[3] === '1' };
 }

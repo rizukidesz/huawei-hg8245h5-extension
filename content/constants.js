@@ -1,14 +1,9 @@
-// HG8245H5 Console 0.2.0 content constants.js: page paths, config nodes, storage keys, tabs, presets, attributions.
-// Part 1 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
+// Only known status pages. No caller can supply a destination or a request body.
 var WLAN_PAGE = 'html/amp/wlanbasic/WlanBasic.asp';
 var DEV_PAGE = 'html/bbsp/common/GetLanUserDevInfo.asp';
 var DEV_DETAIL_PAGE = 'html/bbsp/userdevinfo/userdetdevinfo.asp';
-var WAN_LIST_PAGE = 'html/bbsp/common/getwanlist.asp';
 var WAN_INFO_PAGE = 'html/bbsp/waninfo/waninfo.asp';
-var MAIN_PAGE = 'CustomApp/mainpage.asp';
-var RAND_PAGE = 'asp/GetRandCount.asp';
-var RAND_TOKEN_PAGE = 'html/ssmp/common/GetRandToken.asp';
 var OPTIC_PAGE = 'html/amp/opticinfo/opticinfo.asp';
 var SYS_PAGE = 'html/ssmp/deviceinfo/deviceinfo.asp';
 var ETH_PAGE = 'html/amp/ethinfo/ethinfo.asp';
@@ -18,64 +13,35 @@ var MAC_PAGE = 'html/bbsp/macfilter/macfilter.asp';
 var DHCPSTATIC_PAGE = 'html/bbsp/dhcpstatic/dhcpstatic.asp';
 var DHCPLEASE_PAGE = 'html/bbsp/common/GetLanUserDhcpInfo.asp';
 var DMZ_PAGE = 'html/bbsp/dmz/dmz.asp';
-var ONTSTATE_PAGE = 'html/bbsp/common/ontstate.asp';
 var FIREWALL_PAGE = 'html/bbsp/firewalllevel/firewalllevel.asp';
 var ALG_PAGE = 'html/bbsp/alg/alg.asp';
-var TR069_PAGE = 'html/ssmp/tr069/tr069.asp';
-var CFGFILE_PAGE = 'html/ssmp/cfgfile/cfgfile.asp';
 var DHCPSRV_FULL_PAGE = 'html/bbsp/dhcpservercfg/dhcp2.asp';
 var DNSHOSTS_LIST_PAGE = 'html/bbsp/common/dnshostslist.asp';
-var DNSHOSTS_PAGE = 'html/bbsp/dnsconfiguration/dnshosts.asp';
-var DNSHOSTS_ALT_PAGE = 'html/bbsp/dnsconfiguration/dnsconfigcommon.asp';
 var PORTMAP_PAGE = 'html/bbsp/portmapping/portmapping.asp';
 var WLANADV_PAGE = 'html/amp/wlanadv/WlanAdvance.asp';
-var PARENTAL_PAGE = 'html/bbsp/parentalctrl/parentalctrlmac.asp';
 var PARENTAL_INFO_PAGE = 'html/bbsp/common/parentalctrlinfo.asp';
-var DDNS_PAGE = 'html/bbsp/ddns/ddns.asp';
 var UPNP_PAGE = 'html/bbsp/upnp/upnp.asp';
-var ONTAUTH_PAGE = 'html/amp/ontauth/password.asp';
-var GUIDE_PAGE = 'html/ssmp/cfgguide/guideindex.asp';
 var PROV_STATE_PAGE = 'html/ssmp/common/GetDeviceState.asp';
 var VOIP_PAGE = 'html/voip/status/sipvoipmaintain.asp';
-var VOIP_ALT_PAGE = 'html/voip/status/h248voipmaintain.asp';
 var STA_QUERY_PAGE = 'html/amp/wlaninfo/getassociateddeviceinfo.asp';
-var NAP_QUERY_PAGE = 'html/amp/wlaninfo/getneighbourAPinfo.asp';
-var RADAR_PAGE = 'html/amp/wlaninfo/getradar.asp';
 var HOMENET_PAGE = 'html/amp/wificoverinfo/wlancoverinfo.asp';
 var TOPO_PAGE = 'html/amp/wificoverinfo/getTopoInfo.asp';
 var SNTP_PAGE = 'html/ssmp/sntp/sntp.asp';
-var ARPPING_PAGE = 'html/bbsp/arpping/arpping.asp';
-var USERS_PAGE = 'html/ssmp/accoutcfg/ontmngt.asp';
 var ACL_PAGE = 'html/bbsp/acl/aclsmart.asp';
-var NTP_PRESETS = ['cpentp.superonline.net', 'clock.fmt.he.net', 'clock.nyc.he.net', 'clock.sjc.he.net', 'clock.via.net', 'ntp1.tummy.com', 'time.cachenetworks.com', 'time.nist.gov', 'time.windows.com'];
-var SUPPORT_CANDIDATES = ['html/ssmp/support/support.asp', 'html/support/support.asp', 'CustomApp/support.asp', 'html/ssmp/help/help.asp'];
-var FW_CANDIDATES = ['html/ssmp/upgrade/upgrade.asp', 'html/ssmp/update/update.asp', 'html/ssmp/maintenance/maintenance.asp'];
-var RESET_PAGES = ['html/ssmp/accoutcfg/ontmngt.asp', 'html/ssmp/reset/reset.asp', 'html/ssmp/cfgfile/cfgfileroot.asp'];
-var RESET_NODE = 'InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard';
-var DBSAVE_NODE = 'InternetGatewayDevice.X_HW_DEBUG.SMP.DM.DBSave';
-var CFG_ACTION = 'InternetGatewayDevice.X_HW_DEBUG.WLANConfigAction';
-var WIFI_COVER_NODE = 'InternetGatewayDevice.X_HW_DEBUG.AMP.WifiCoverSetWlanBasic';
-var DHCPSTATIC_NODE = 'InternetGatewayDevice.LANDevice.1.LANHostConfigManagement.DHCPStaticAddress';
-var VOICE_NODE = 'InternetGatewayDevice.Services.VoiceService.1';
-var OFF_KEY = 'hgconsole';
-var OFF_VAL = 'off2';
+
+var CONSOLE_VER = '0.4.1';
+var ROUTER_HOST = '';
+var ROUTER_ORIGIN = '';
 var RELOAD_MS = 60000;
-var CONSOLE_VER = '0.4.0';
-var ROUTER_HOST = (typeof location !== 'undefined' && location.host) ? location.host : '192.168.100.1';
-var WAN_SRC = null;
-var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['super', 'Super-admin'], ['help', 'Help']];
-// EACH SUBS ORDER MUST MATCH THE H2 ORDER IN THE RELATED TAB HTML
+var TABS = [['overview', 'Overview'], ['wifi', 'WiFi'], ['diagnostics', 'Diagnostics'], ['advanced', 'Advanced'], ['network', 'Network'], ['system', 'System'], ['help', 'Help']];
 var SUBS = {
-  wifi: [['radio', 'Radios'], ['stats', 'Packet stats'], ['sta', 'WiFi devices'], ['nap', 'Nearby APs']],
-  diagnostics: [['conn', 'Connection diagnostics'], ['self', 'Device self-test'], ['speed', 'Speed'], ['log', 'Diagnostic log'], ['oc', 'Stock One-Click']],
-  advanced: [['mac', 'MAC'], ['dhcp', 'Static DHCP'], ['lease', 'Active leases'], ['dmz', 'DMZ'], ['info', 'Advanced info'], ['fast', 'Fast Setting']],
-  network: [['dns', 'DNS'], ['dhcpsrv', 'DHCP'], ['host', 'Static DNS'], ['pm', 'Port mapping'], ['fw', 'Firewall'], ['wa', 'WiFi advanced'], ['pc', 'Parental'], ['ddns', 'DDNS'], ['upnp', 'UPnP'], ['oa', 'ONT Auth'], ['prof', 'Backup profiles'], ['acl', 'Device access']],
-  system: [['dev', 'Devices'], ['wan', 'WAN'], ['optic', 'Optics'], ['prov', 'Service provisioning'], ['voip', 'VoIP'], ['eth', 'Ethernet ports'], ['hn', 'HomeNet'], ['time', 'Time (SNTP)'], ['arp', 'ARP ping'], ['accounts', 'Accounts'], ['firm', 'Firmware'], ['cfg', 'Config']],
-  help: [['isp', 'Report for ISP'], ['sup', 'Support'], ['lab', 'Lab endpoint'], ['expert', 'Expert mode'], ['attr', 'Attribution'], ['about', 'About']],
-  super: [['cli', 'WAP CLI'], ['signal', 'WiFi signal']]
+  wifi: [['radio', 'Radios'], ['stats', 'Packet stats'], ['sta', 'WiFi devices']],
+  diagnostics: [['conn', 'Connection'], ['self', 'Self-test'], ['speed', 'Speed']],
+  advanced: [['mac', 'MAC filter'], ['dhcp', 'Reservations'], ['lease', 'Active leases'], ['dmz', 'DMZ'], ['alg', 'ALG']],
+  network: [['dns', 'DHCP and DNS'], ['host', 'Static DNS'], ['pm', 'Port mapping'], ['fw', 'Firewall'], ['wa', 'WiFi advanced'], ['pc', 'Parental'], ['upnp', 'UPnP'], ['prof', 'Profiles']],
+  system: [['dev', 'Device'], ['wan', 'WAN'], ['optic', 'Optics'], ['prov', 'Provisioning'], ['voip', 'VoIP'], ['eth', 'Ethernet'], ['hn', 'HomeNet'], ['time', 'Time']],
+  help: [['isp', 'Report for ISP'], ['sup', 'Support'], ['attr', 'Attribution']]
 };
-var DNS_PRESETS = [['AdGuard (ad blocker)', '94.140.14.14', '94.140.15.15'], ['NextDNS (ad blocker)', '45.90.28.0', '45.90.30.0'], ['Cloudflare Secure', '1.1.1.2', '1.0.0.2'], ['Quad9 (malware block)', '9.9.9.9', '149.112.112.112'], ['Google', '8.8.8.8', '8.8.4.4']];
-var DDNS_PROVIDERS = ['dyndns', 'dyndns-static', 'dyndns-custom', 'qdns', 'qdns-static', 'gnudip', 'gnudip.http', 'no-ip', 'dtdns', 'easydns', 'other', 'ORAY'];
 var ATTRIBUTIONS = [
   ['mtgofa/onu-app', 'https://github.com/mtgofa/onu-app', 'WLAN protocol, set.cgi, device stats, MAC filter, config up/down'],
   ['eonishi/hwrouter-cli', 'https://github.com/eonishi/hwrouter-cli', 'Fixture WanPPP/WanIP/optics, Gen1 index, PON counters'],
@@ -112,7 +78,6 @@ var ATTRIBUTIONS = [
   ['sec-aceh/Huawei-HG8245H5-Security-Audit', 'https://github.com/sec-aceh/Huawei-HG8245H5-Security-Audit', 'HG8245H5 security audit approach'],
   ['0xWerz/hg8245h5-repeater', 'https://github.com/0xWerz/hg8245h5-repeater', 'HG8245H5 repeater service']
 ];
-var ISP_REPORT = 'Hi, reporting an internet problem.\nName: \nCustomer number: \nPhone: \nPackage: \nProblem: \nModem restarted (yes/no): \nLOS/PON light: \nWAN status: \nOptical RX: ';
 var VOIP_ERR_ID = {
   '-': '-', '': '-',
   'ERROR_ONU_OFFLINE': 'ONT offline',
@@ -130,4 +95,3 @@ var VOIP_ERR_ID = {
   'ERROR_ERROR_RESPONSE_RETURNED_BY_CORENET': 'Core rejected registration',
   'ERROR_UNKNOWN': 'Unknown'
 };
-

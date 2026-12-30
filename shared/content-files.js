@@ -1,7 +1,4 @@
-// Single source for the content script file list, in load order. The options
-// page and the service worker import this. manifest.json is static JSON and
-// cannot import it, so keep its content_scripts js entry equal to this list.
-// The release builder and the test harness both check that they match.
+// Ordered classic dashboard dependencies. boot.js is the final module.
 export const CONTENT_JS = [
   'content/constants.js',
   'content/parsers.js',

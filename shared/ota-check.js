@@ -1,53 +1,36 @@
-// Shared over-the-air helpers: ota.json validation plus address suggestions.
-// Extension pages import this. Content scripts run as classic scripts and
-// cannot import, so content/tabs.js mirrors the validation; keep both in sync.
-import { PRESETS, validPrivateOrigin } from './origin-check.js';
+import { validPrivateOrigin } from './origin-check.js';
 
-export const OTA_V = 1;
-export const OTA_TTL_MS = 24 * 60 * 60 * 1000;
-export const OTA_STORE_KEY = 'otaSuggested';
-
-function validNotice(n) {
-  if (!n || typeof n !== 'object' || Array.isArray(n)) return null;
-  if (typeof n.id !== 'string' || !n.id || n.id.length > 64) return null;
-  if (typeof n.text !== 'string' || !n.text || n.text.length > 140) return null;
-  let url = null;
-  if (n.url !== undefined && n.url !== null) {
-    if (typeof n.url !== 'string') return null;
-    let u = null;
-    try { u = new URL(n.url); } catch (e) { return null; }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-    url = u.href;
-  }
-  return { id: n.id, text: n.text, url: url };
+export const RELEASES = 'https://github.com/rizukidesz/huawei-hg8245h5-extension/releases';
+export const OTA_TTL_MS = 86400000;
+const version = /^(?:0|[1-9]\d{0,4})\.(?:0|[1-9]\d{0,4})\.(?:0|[1-9]\d{0,4})$/;
+export function validRelease(url) {
+  if (typeof url !== 'string') return false;
+  return url === RELEASES || url === RELEASES + '/latest' ||
+    (url.startsWith(RELEASES + '/tag/v') && version.test(url.slice(RELEASES.length + 6)));
 }
 
 export function validateOta(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
-  if (data.v !== OTA_V) return null;
-  if (!Array.isArray(data.presets) || data.presets.length < 1 || data.presets.length > 50) return null;
-  if (!Array.isArray(data.notices) || data.notices.length > 5) return null;
-  const presets = [];
-  for (const p of data.presets) {
-    if (typeof p !== 'string') return null;
-    const good = validPrivateOrigin(p);
-    if (!good) return null;
-    if (!presets.includes(good)) presets.push(good);
-  }
-  const notices = [];
+  if (data?.v !== 1 || Object.keys(data).some(k => !['v','presets','notices'].includes(k)) ||
+      !Array.isArray(data.presets) || !data.presets.length || data.presets.length > 50 ||
+      !Array.isArray(data.notices) || data.notices.length > 5) return null;
+  if (data.presets.some(p => !p || validPrivateOrigin(p) !== p) ||
+      new Set(data.presets).size !== data.presets.length) return null;
+  const ids = new Set();
   for (const n of data.notices) {
-    const good = validNotice(n);
-    if (!good) return null;
-    notices.push(good);
+    if (!n || Object.keys(n).some(k => !['id','text','url'].includes(k)) ||
+        typeof n.id !== 'string' || !/^[\w.-]{1,64}$/.test(n.id) || ids.has(n.id) ||
+        typeof n.text !== 'string' || !n.text.trim() || n.text.length > 140 ||
+        ('url' in n && !validRelease(n.url))) return null;
+    ids.add(n.id);
   }
-  return { presets: presets, notices: notices };
+  return data;
 }
 
-export function suggestAddresses(otaPresets, customs) {
-  const saved = Array.isArray(customs) ? customs : [];
-  return (Array.isArray(otaPresets) ? otaPresets : [])
-    .filter((p) => typeof p === 'string')
-    .map((p) => validPrivateOrigin(p))
-    .filter((p) => p !== null && !PRESETS.includes(p) && !saved.includes(p))
-    .filter((p, i, a) => a.indexOf(p) === i);
+export function serverStatus(value, extension) {
+  if (typeof value?.version !== 'string' || !version.test(value.version)) return 'Unknown server version.';
+  const info = 'Extension ' + extension + ' · Server ' + value.version + '. ';
+  if (value.protocol !== 1) return info + 'Unsupported protocol. Check the official release manually.';
+  const delta = value.version.split('.').map((v, i) => Number(v) - Number(extension.split('.')[i])).find(n => n);
+  return info + 'Protocol 1. ' + (!delta ? 'Versions match.' :
+    (delta < 0 ? 'Server is older.' : 'Extension is older.') + ' Review official releases manually.');
 }

@@ -1,5 +1,3 @@
-// HG8245H5 Console content ui-base.js: icons, theme, CSS, formatters, validators, shared state, HTML helpers.
-// Part 5 of 13. Classic script, shared global scope. Load order follows manifest.json.
 'use strict';
 var ICONS = {
   globe: '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>',
@@ -176,13 +174,15 @@ var CSS = [
   '@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}',
   '.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
   '.skip{position:absolute;left:12px;top:-56px;z-index:100;background:var(--acc);color:var(--acc-ink);padding:8px 14px;border-radius:7px;font-weight:600}',
-  '.skip:focus{top:12px}'
+  '.skip:focus{top:12px}',
+  '.wrap,.main,.side,.panel{min-width:0;overflow-wrap:anywhere}.panel pre{white-space:pre-wrap}.panel input[type=file]{max-width:100%}',
+  '.sample{margin:0 0 12px;color:var(--dim)}.sample.stale{color:var(--warn)}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}'
 ].join('\n');
 
 function bars(rssi) {
   var n = 0;
   if (rssi != null) n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
-  var lbl = rssi == null ? 'wired' : rssi + ' dBm';
+  var lbl = rssi == null ? 'Unknown' : esc(rssi) + ' dBm';
   var s = '<span class="sig" role="img" aria-label="' + lbl + '" title="' + lbl + '">';
   for (var i = 0; i < 4; i++) s += '<i class="' + (i < n ? 'f' : '') + '"></i>';
   return s + '</span>';
@@ -220,102 +220,11 @@ function now() {
 }
 function validIp(s) {
   var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(s || '');
-  if (!m) return false;
+  if (typeof s !== 'string' || !m || normIp(s) !== s) return false;
   return m.slice(1).every(function (o) { return +o <= 255; });
 }
 function validMac(s) {
   return /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/.test(s || '');
-}
-function validDnsIp(s) {
-  var n = normIp(s);
-  return validIp(n) && n !== '0.0.0.0' && n !== '255.255.255.255';
-}
-function checkLanIp(ip) {
-  ip = normIp(ip);
-  if (!validIp(ip) || ip === '0.0.0.0') return 'Invalid IP format.';
-  var lastOct = String(ip).split('.')[3];
-  if ((lastOct === '0' || lastOct === '255') && !maskWiderThan24(S.dhcpSrvFull && S.dhcpSrvFull.mask)) return 'Invalid IP format.';
-  var host = normIp(String(ROUTER_HOST || '').split(':')[0]);
-  if (host && ip === host) return 'That is the router address itself.';
-  var base = '192.168.100';
-  try {
-    var hn = (typeof location !== 'undefined' && location.hostname) ? location.hostname : '';
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hn)) base = hn.split('.').slice(0, 3).join('.');
-    else if (S.dhcpSrvFull && validIp(S.dhcpSrvFull.gw)) base = S.dhcpSrvFull.gw.split('.').slice(0, 3).join('.');
-  } catch (e) {}
-  if (ip.split('.').slice(0, 3).join('.') !== base) {
-    if (!confirm('IP ' + ip + ' is outside ' + base + '.x. Continue?')) return 'Canceled.';
-  }
-  return null;
-}
-
-var S = {
-  tab: 'overview', loaded: {}, pendingNotice: null,
-  devices: [], stats: {}, radios: [], wan: [], wanStats: null,
-  sys: null, optic: null, eth: [], wlaninfo: null,
-  mac: { list: [], whitelist: false }, dhcpStatic: [], dhcpLeases: [], dmz: [],
-  ont: null, dhcpSrv: null, firewall: '', alg: [], tr069: null,
-  selftest: [], support: null, fwpage: null,
-  prov: null, voip: [], wlanStats: [], sta: [], staAt: '', nap: [], napAt: '',
-  speed: null, speedRunning: false, lab: [], labRunning: false, crackRunning: false,
-  speedAbort: null, speedStopped: false, speedControllers: null, speedLocal: null, speedPhase: '', speedHist: [], avail: [], cfgText: '', cfgPatched: '', cfgUsers: [], cfgCli: [], cfgTelnet: null, crackTarget: null,
-  sub: {}, role: null, telnetPw: '', navOpen: {}, speedShown: 0, speedTarget: 0, speedPeak: 0, pubip: null, dbglog: null,
-  homenet: null, topo: [],
-  sntp: null, arp: [], users: [], repeater: null, ontReg: null, wps: {}, acl: null,
-  filter: 'all', q: '', qRaw: '', updated: '', model: 'HG8245H5',
-  dns: null, dhcpSrvFull: null, dnsHosts: [], portmaps: [], firewallFull: null,
-  wlanAdv: {}, parental: { rules: [], templates: [] }, ddns: [], upnp: null, ontAuth: null
-};
-var saving = false, booting = false, reloadTimer = null, availTimer = null, reloadBusy = false, availBusy = false;
-var savingOps = 0;
-var drafts = {};
-var tabTs = {};
-function isTabStale(name) { return !!(tabTs[name] && Date.now() - tabTs[name] > 5 * 60 * 1000); }
-function draftKey(t) { return (S.sub[t] && SUBS[t]) ? t + ':' + S.sub[t] : t; }
-var SNAP_IDS = ['dhcp-mac', 'dhcp-ip', 'dmz-ip', 'dhcp-enable', 'wa-2G-autoch', 'wa-5G-autoch', 'dns1', 'dns2', 'dhcp-gw', 'dhcp-mask', 'dhcp-start', 'dhcp-end', 'dhcp-lease', 'host-ip', 'host-name', 'pm-desc', 'pm-client', 'pm-inport', 'pm-export', 'parental-mac', 'parental-desc', 'ddns-user', 'ddns-domain', 'ddns-host', 'profile-name', 'pm-proto', 'fw-level', 'wa-2G-channel', 'wa-2G-ht20', 'wa-2G-power', 'wa-2G-std', 'wa-2G-regdom', 'wa-5G-channel', 'wa-5G-ht20', 'wa-5G-power', 'wa-5G-std', 'wa-5G-regdom', 'parental-tpl', 'ddns-provider', 'sntp-enable', 'sntp-ntp1', 'sntp-ntp2', 'sntp-ntp1-sel', 'sntp-ntp2-sel', 'sntp-ntp3', 'sntp-ntp4', 'sntp-wan', 'ddns-wan', 'arp-enable', 'arp-wan', 'arp-interval', 'arp-repeat', 'cfg-crack-words', 'cfg-crack-def'];
-
-function snapTab(t) {
-  var d = { qRaw: S.qRaw };
-  try {
-    var ae = document.activeElement;
-    d._focus = ae && ae.id ? ae.id : null;
-  } catch (e) { d._focus = null; }
-  Array.prototype.forEach.call(document.querySelectorAll('#hgconsole [data-f]'), function (el) {
-    if (el.getAttribute('data-f') === 'password') return;
-    var key = (el.getAttribute('data-dom') || el.getAttribute('data-i')) + ':' + el.getAttribute('data-f');
-    d[key] = el.type === 'checkbox' ? el.checked : el.value;
-  });
-  SNAP_IDS.forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el) d[id] = el.type === 'checkbox' ? el.checked : el.value;
-  });
-  var k = draftKey(t);
-  var got = Object.keys(d).length > 2 || d.qRaw;
-  if (!got && drafts[k]) return;
-  drafts[k] = d;
-}
-function dropDraft(t) {
-  try { delete drafts[draftKey(t)]; } catch (e) {}
-}
-function restoreTab(t) {
-  var k = draftKey(t);
-  var d = drafts[k];
-  if (!d) return;
-  Array.prototype.forEach.call(document.querySelectorAll('#hgconsole [data-f]'), function (el) {
-    var key = (el.getAttribute('data-dom') || el.getAttribute('data-i')) + ':' + el.getAttribute('data-f');
-    if (!(key in d)) return;
-    if (el.type === 'checkbox') el.checked = !!d[key]; else el.value = d[key];
-  });
-  SNAP_IDS.forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el && d[id] != null) {
-      if (el.type === 'checkbox') el.checked = !!d[id]; else el.value = d[id];
-    }
-  });
-  var q = document.querySelector('#hgconsole #dev-search');
-  if (q && d.qRaw) q.value = d.qRaw;
-  if (d._focus) { var f = document.getElementById(d._focus); if (f) f.focus(); }
-  if (t !== 'wifi' && S.loaded[t]) delete drafts[k];
 }
 function kvHtml(rows) {
   return '<dl class="kv">' + rows.map(function (r) {
@@ -344,10 +253,10 @@ function stripHtml() {
   var upt = S.sys && S.sys.uptime != null ? ' uptime <b>' + esc(fmtUptime(S.sys.uptime)) + '</b>' : '';
   return '<div class="strip"><span class="idx">internet</span>' +
     '<span class="status ' + cls + '">' + label + '</span>' +
-    '<div class="meta"><span>WAN IP <b>' + esc(ip) + '</b></span>' + pubIpHtml() +
+    '<div class="meta"><span>WAN IP <b>' + esc(ip) + '</b></span>' +
     (traf ? '<span>Traffic' + traf + '</span>' : '') +
     (upt ? '<span>' + upt + '</span>' : '') +
-    '<span>Devices online <b>' + online.length + '</b> (WiFi ' + wifiN + ')</span>' +
+    (S.missing.includes('Devices') ? '<span>Devices online: unknown</span>' : '<span>Devices online <b>' + online.length + '</b> (WiFi ' + wifiN + ')</span>') +
     (S.updated ? '<span class="updated">updated ' + esc(S.updated) + '</span>' : '') + '</div></div>';
 }
 function deviceRowsHtml() {
@@ -391,10 +300,10 @@ function onDevLabelEdit(btn) {
     }
     if (!saveIt) { doneRender(); return; }
     var v = inp.value.trim(), key = (mac || '').toUpperCase();
-    withLock('hgconsole-devlabels', function () {
-      var m = devLabels();
+    withLock('labels', async function () {
+      var m = await storedLabels();
       if (v) m[key] = v.slice(0, 40); else delete m[key];
-      saveJSON(LABELS_KEY, m);
+      await saveLabels(m);
       var back = devLabels();
       return v ? (back[key] === v.slice(0, 40)) : !(key in back);
     }).then(function (ok) {

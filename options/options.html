@@ -9,49 +9,31 @@
 <body>
 <main>
   <h1>HG8245H5 Console Options</h1>
-  <p>Setup in 2 steps: 1. Open the router page. 2. If its address is not in the default list, add it below, then reload the router page.</p>
-  <p><a href="http://192.168.100.1" target="_blank" rel="noopener">Open the router page (http://192.168.100.1)</a></p>
-
-  <section aria-labelledby="h-default">
-    <h2 id="h-default">Default router addresses</h2>
-    <p>The console runs on these addresses with no setup:</p>
-    <ul>
-      <li><code>http://192.168.100.1</code>, <code>http://192.168.18.1</code>, <code>http://192.168.1.1</code></li>
-      <li><code>http://192.168.0.1</code>, <code>http://192.168.3.1</code>, <code>http://10.0.0.1</code></li>
-    </ul>
-    <p>Each address works over <code>http</code> and <code>https</code>.</p>
-  </section>
-
-  <section aria-labelledby="h-custom">
-    <h2 id="h-custom">Custom router addresses</h2>
-    <p>If the router address is outside the list above, add its address here.
-    Choosing Add this site asks the browser for permission once per site. The address must be a
-    private LAN IP of the router. Add each http and https variant separately.</p>
+  <p>Add your own router, then use the extension icon to open its official sign-in page and the read-only dashboard. The dashboard opens in a separate tab.</p>
+  <section aria-labelledby="addresses">
+    <h2 id="addresses">Approved routers</h2>
+    <p>Use HTTPS when supported. HTTP exposes session traffic on the LAN. Each scheme requires separate approval. Removing an address stops dashboard access.</p>
     <ul id="custom"></ul>
-    <p id="empty">No custom addresses yet.</p>
-    <form id="add-form" novalidate>
-      <label for="url">Router address</label>
-      <input type="url" id="url" name="url" placeholder="http://192.168.2.1"
-        inputmode="url" autocomplete="url" aria-describedby="message" required>
-      <button type="submit" class="primary">Add this site</button>
+    <p id="empty">No addresses saved.</p>
+    <form id="add-form">
+      <label for="url">Private IPv4 router address</label>
+      <input type="url" id="url" list="examples" placeholder="https://192.168.100.1" autocomplete="off" required aria-describedby="message">
+      <datalist id="examples"></datalist>
+      <button id="add" type="submit" class="primary">Add this site</button>
     </form>
     <p id="message" role="status"></p>
   </section>
-
-  <section aria-labelledby="h-suggest" id="suggest-sec" hidden>
-    <h2 id="h-suggest">Suggested addresses</h2>
-    <p>New router addresses from the latest release data. Pick one to fill the address box, then add it like any custom address.</p>
-    <ul id="suggested"></ul>
-  </section>
-
-  <section aria-labelledby="h-server">
-    <h2 id="h-server">Local server</h2>
-    <p>The optional Local server (read-only Telnet, speed test measured from the PC)
-    listens on port <code>18745</code>. Start it with <code>run.cmd</code>
-    from the <code>server</code> folder, once per boot. Telnet and
-    Local server measurement need <code>http</code>; the in-browser speed test also
-    runs on <code>https</code>. Details are in the <a href="https://github.com/rizukidesz/huawei-hg8245h5-extension" target="_blank" rel="noopener">project repo</a>.</p>
-  </section>
+  <details>
+    <summary>Optional local server diagnostic</summary>
+    <p>Stop any old server first. Start the reviewed local server with Node 22+ and give it this extension ID <code id="client"></code>. Only the local status and version are available. The token expires after ten minutes and is never saved.</p>
+    <form id="pair" autocomplete="off">
+      <label for="token">Temporary local pairing token</label>
+      <input type="password" id="token" autocomplete="off" maxlength="64" required>
+      <button type="submit" id="probe">Check status</button>
+    </form>
+    <p id="server" role="status"></p>
+  </details>
+  <p><a href="https://github.com/rizukidesz/huawei-hg8245h5-extension/releases" target="_blank" rel="noreferrer">Review official releases manually</a></p>
   <footer>By Rizki Fadhilah (rizukidesz) · MIT</footer>
 </main>
 <script type="module" src="options.js"></script>

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "HG8245H5 Console",
-  "version": "0.4.0",
-  "description": "Modern dashboard for the Huawei HG8245H5 router: Overview, WiFi, Diagnostics (plus Speed test), Advanced, Network, System, Super-admin, Help. Data straight from the router, no cloud account.",
+  "version": "0.4.1",
+  "description": "Opt-in, read-only Huawei HG8245H5 dashboard for devices, WiFi, WAN and diagnostics. Sign in and manage settings in the official router UI.",
   "author": "Rizki Fadhilah (rizukidesz)",
   "homepage_url": "https://github.com/rizukidesz/huawei-hg8245h5-extension",
   "minimum_chrome_version": "116",
@@ -28,28 +28,12 @@
     "service_worker": "background/service-worker.js",
     "type": "module"
   },
-  "permissions": ["storage", "scripting"],
-  "host_permissions": ["http://127.0.0.1:18745/*"],
-  "optional_host_permissions": ["http://*/*", "https://*/*"],
-  "content_scripts": [
-    {
-      "matches": [
-        "http://192.168.100.1/*",
-        "https://192.168.100.1/*",
-        "http://192.168.18.1/*",
-        "https://192.168.18.1/*",
-        "http://192.168.1.1/*",
-        "https://192.168.1.1/*",
-        "http://192.168.0.1/*",
-        "https://192.168.0.1/*",
-        "http://192.168.3.1/*",
-        "https://192.168.3.1/*",
-        "http://10.0.0.1/*",
-        "https://10.0.0.1/*"
-      ],
-      "js": ["content/constants.js", "content/parsers.js", "content/crypto-net.js", "content/writers.js", "content/ui-base.js", "content/tabs.js", "content/shell.js", "content/handlers.js", "content/lab.js", "content/config-tools.js", "content/speed-views.js", "content/app.js", "content/boot.js"],
-      "run_at": "document_start",
-      "all_frames": false
-    }
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
   ]
 }

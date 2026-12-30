@@ -2,7 +2,7 @@
 // Extension: manifest plus background/icons/options/popup/shared, the content
 // scripts from shared/content-files.js, and LICENSE. Server: server.js and
 // run.cmd. Deflated entries, sorted names, fixed mtime.
-import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
@@ -12,25 +12,51 @@ import { CONTENT_JS } from '../shared/content-files.js';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'dist');
 
-const EXT_DIRS = ['background', 'icons', 'options', 'popup', 'shared'];
-const EXT_FILES = ['manifest.json', 'LICENSE'];
+const EXT_FILES = [
+  'manifest.json', 'LICENSE', 'background/service-worker.js',
+  'icons/icon16.png', 'icons/icon48.png', 'icons/icon128.png',
+  'options/options.html', 'options/options.css', 'options/options.js',
+  'popup/popup.html', 'popup/popup.css', 'popup/popup.js',
+  'shared/content-files.js', 'shared/origin-check.js', 'shared/request.js', 'shared/ota-check.js',
+  'content/dashboard.html', ...CONTENT_JS
+];
 const SERVER_FILES = ['server/server.js', 'server/run.cmd'];
 
-function collect(dir) {
-  const out = [];
-  for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
-    if (e.name.startsWith('.') || e.name === 'Thumbs.db' || e.name === 'Desktop.ini' || e.name === '.DS_Store') continue;
-    const rel = join(dir, e.name);
-    const full = join(root, rel);
-    if (e.isDirectory()) out.push(...collect(rel));
-    else if (e.isFile()) {
-      if (!/\.(js|html|css|png)$/.test(e.name)) throw new Error('unexpected file in zip: ' + rel);
-      out.push(rel);
+function verifyInventory(names) {
+  const dirs = new Set(names.filter(n => n.includes('/')).map(n => n.split('/')[0]));
+  for (const dir of dirs) {
+    const path = join(root, dir);
+    if (!lstatSync(path).isDirectory()) throw new Error('Invalid package directory: ' + dir);
+    for (const item of readdirSync(path, { withFileTypes: true })) {
+      if (!item.isFile() || !names.includes(dir + '/' + item.name)) throw new Error('Unexpected package entry: ' + dir + '/' + item.name);
     }
   }
-  return out;
+  if (new Set(names).size !== names.length || CONTENT_JS.some(n => !/^content\/[a-z-]+\.js$/.test(n))) {
+    throw new Error('Invalid content inventory');
+  }
 }
-
+function verifyManifest(m) {
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  if (m.manifest_version !== 3 || m.content_scripts || m.host_permissions || m.optional_permissions ||
+      m.externally_connectable || m.web_accessible_resources ||
+      !same(m.permissions, ['storage','scripting']) || !same(m.optional_host_permissions, ['http://*/*','https://*/*'])) {
+    throw new Error('Unexpected extension permissions');
+  }
+  const refs = [m.background.service_worker,m.action.default_popup,m.options_ui.page,...Object.values(m.icons),...Object.values(m.action.default_icon)];
+  if (!refs.every(n => EXT_FILES.includes(n))) throw new Error('Invalid manifest reference');
+  const read = path => readFileSync(join(root,path), 'utf8');
+  const scripts = [...read('content/dashboard.html').matchAll(/<script (type="module" )?src="([^"]+)"><\/script>/g)];
+  if (!same(scripts.map(match => 'content/' + match[2]), CONTENT_JS) ||
+      scripts.some((match,i) => Boolean(match[1]) !== (i === scripts.length - 1))) throw new Error('Dashboard script order mismatch');
+  if (!/^\d+\.\d+\.\d+$/.test(m.version) ||
+      !read('content/constants.js').includes("var CONSOLE_VER = '" + m.version + "';") ||
+      !read('server/server.js').includes("const VERSION = '" + m.version + "';")) throw new Error('Version mismatch');
+  for (const file of [...EXT_FILES,...SERVER_FILES].filter(n => /\.(js|html|cmd)$/.test(n))) {
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[a-zA-Z0-9]{36}|(?:uploadConfigXml|patchCfgSuperadmin|hwDecrypt|cgiWrite|telnetRun|onCrackStart|realLogin)\b/.test(read(file))) {
+      throw new Error('Disallowed material: ' + file);
+    }
+  }
+}
 function dosTime() {
   // Fixed date 2026-01-01 00:00:00 UTC for deterministic output.
   const time = (0 << 11) | (0 << 5) | 0;
@@ -107,7 +133,7 @@ function manifest() {
 
 function build(names, file) {
   for (const n of names) {
-    if (!statSync(join(root, n), { throwIfNoEntry: false })?.isFile()) {
+    if (!lstatSync(join(root, n), { throwIfNoEntry: false })?.isFile()) {
       throw new Error('missing allowlist entry: ' + n);
     }
   }
@@ -119,10 +145,7 @@ function build(names, file) {
 
 const m = manifest();
 const ver = m.version;
-const manifestJs = (m.content_scripts && m.content_scripts[0] && m.content_scripts[0].js) || [];
-if (JSON.stringify(manifestJs) !== JSON.stringify(CONTENT_JS)) {
-  throw new Error('manifest content_scripts js differs from shared/content-files.js');
-}
-const extNames = [...EXT_FILES, ...EXT_DIRS.flatMap(collect), ...CONTENT_JS];
-build(extNames, 'hg8245h5-console-ext-' + ver + '.zip');
+verifyInventory([...EXT_FILES, ...SERVER_FILES]);
+verifyManifest(m);
+build(EXT_FILES, 'hg8245h5-console-ext-' + ver + '.zip');
 build(SERVER_FILES, 'hg8245h5-console-server-' + ver + '.zip');

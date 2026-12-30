@@ -4,7 +4,13 @@ All notable changes to this project. Dates are release dates (UTC+7).
 
 ## [Unreleased]
 
-Nothing yet.
+### 0.4.1 security review build
+
+- Move monitoring to an opt-in extension tab with a model and firmware gate. Keep stock sign-in, administration and recovery in the official UI.
+- Remove credential recovery, configuration uploads, account edits, router writes, raw exports, automatic external lookups, legacy Telnet and executable updates.
+- Require temporary local pairing for the optional status-only server. The launcher ignores staged files. Stop older servers manually.
+- Bound response reads and browser speed traffic. Show partial samples and preview shareable diagnostics.
+- Add offline browser, regression, launcher and deterministic packaging checks. See AUDIT.md for remaining release gates.
 
 ## [0.4.0] - 2026-12-29
 
